@@ -40,6 +40,7 @@ def assets(rom):
     yield pack.START, 0, struct.pack("<2H9B", *world.start(), *world.first_levels(),
                                      world.first_song())
     lists, chunks = actors.pack_actors(world, pack.BANK)
+    yield pack.PLAYER, 1, actors.pack_figures(world, chunks, pack.BANK)
     for number, records in lists.items():
         yield pack.ACTORS, number, records
     for number, chunk in enumerate(chunks):

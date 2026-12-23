@@ -471,7 +471,7 @@ static void cure(uint8_t condition, uint16_t message, uint16_t cured) {
         nothing();
         return;
     }
-    party_cure(target, condition);
+    party_cure(MEMBER(target), condition);
     script_target = state.party[target];
     say(target, cured);
 }

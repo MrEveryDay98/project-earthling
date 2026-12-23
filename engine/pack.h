@@ -49,6 +49,7 @@ typedef struct {
     uint16_t price; // for PSI: its cost in the upper byte
     uint8_t unused[10];
 } item_t;
+#define ITEM_PLACE 16 // offset of a place's destination, x and y as in a door
 
 typedef struct {
     uint8_t type;

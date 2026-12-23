@@ -1,8 +1,8 @@
 import struct
 import unittest
 
-from earthling import (actors, convert, dialogue, gfx, ines, items, music, pack, party, songs,
-                       text, title, world)
+from earthling import (actors, convert, dialogue, gfx, ines, items, music, objects, pack, party,
+                       songs, text, title, world)
 from tests import fixture
 
 
@@ -116,7 +116,7 @@ class ActorsTest(unittest.TestCase):
     def test_records(self):
         lists, chunks = actors.pack_actors(world.World(fixture.build()), 0x4000)
         self.assertEqual(list(lists), [7])
-        self.assertEqual(lists[7][:4], bytes((8, fixture.LIST_CHR, 0, 0)))
+        self.assertEqual(lists[7][:4], bytes((18, fixture.LIST_CHR, 0x74, 0)))
         statue, _, ghost, gift = [
             struct.unpack_from("<2H5BH2BHB", lists[7], 4 + i * 16) for i in range(4)]
         solid = actors.SOLID | actors.TALKS
@@ -128,6 +128,20 @@ class ActorsTest(unittest.TestCase):
         self.assertEqual(gift[4], actors.SOLID | actors.GIFT)
         self.assertEqual(gift[10:], (fixture.GIFT_FLAG, fixture.GIFT_ITEM))
         self.assertEqual(statue[6:8], ghost[6:8])  # same frames, stored once
+        marker = struct.unpack_from("<2H5BH2BHB", lists[7], 4 + 17 * 16)
+        self.assertEqual(marker[:6], fixture.MARKER + (0, objects.MARK, actors.TALKS, 0))
+        self.assertEqual(marker[9], fixture.MARKED)
+
+    def test_figures(self):
+        chunks = [b"x" * 0x3F80]
+        table = actors.pack_figures(world.World(fixture.build()), chunks, 0x4000)
+        figures = [struct.unpack_from("<2BH", table, i) for i in range(0, len(table), 4)]
+        self.assertEqual(len(figures), 2 * objects.CHARACTER_COUNT + len(objects.VEHICLES))
+        self.assertEqual(figures[0], (0, 4, 0x3F80))
+        self.assertEqual(figures[1], (1, 4, 0))  # the first chunk is full
+        self.assertEqual(chunks[0][-128:-112], bytes((
+            0, 0, 4, 1, 8, 0, 5, 1, 0, 8, 6, 1, 8, 8, 7, 0x21)))
+        self.assertEqual({f[1] for f in figures[14:]}, {objects.VEHICLE_SPRITES})
 
     def test_items(self):
         table = items.pack_items(fixture.build().prg)

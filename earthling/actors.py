@@ -2,7 +2,7 @@
 import struct
 
 from . import objects
-from .world import BANK, OBJECT_BANKS
+from .world import BANK, OBJECT_BANKS, SPRITES, u16
 
 SOLID, TALKS, TURNS, GIFT, HIDE_IF_SET, HIDE_IF_CLEAR = 1, 2, 4, 8, 16, 32
 MAX_ACTORS = 40  # engine/actors.c
@@ -25,6 +25,47 @@ def _frames(prg, obj, banks):
     return bytes(out)
 
 
+def _figure(prg, entries, sprites, page):
+    """Frames at these PRG offsets, with tiles 128-255 on a page of VRAM bank 1."""
+    out = bytearray()
+    for at in entries:
+        for dx, dy, tile, flags in objects.picture(prg, at, sprites):
+            if tile & 128:
+                tile, flags = tile & 127 | page << 7, flags | 0x08
+            out += bytes((dx, dy, tile, flags))
+    return bytes(out)
+
+
+def pack_figures(world, chunks, chunk_size):
+    """Adds the party's and the vehicles' frames to the frame chunks.
+
+    Returns a table of frame chunk, hardware sprites and offset, for each of the
+    7 characters able and then fainted, and then for the vehicles. Characters
+    have 8 frames like actors; vehicles have two for each of 8 facings.
+    """
+    prg, figures = world.prg, []
+    for fainted in (0, objects.FAINTED):
+        for number in range(objects.CHARACTER_COUNT):
+            record = objects.CHARACTERS + number * objects.CHARACTER_SIZE
+            sprites = prg[record + 0x1D] & 15
+            at = SPRITES + u16(prg, record + 0x1E) - 0x8000 + fainted
+            figures.append((sprites, _figure(
+                prg, range(at, at + 32, 4), sprites, sprites > 4)))
+    for pointer, offsets, animated in objects.VEHICLES:
+        entries = [SPRITES + pointer - 0x8000 + offset + step * 4
+                   for facing, offset in enumerate(offsets)
+                   for step in (0, facing in animated)]
+        figures.append((objects.VEHICLE_SPRITES, _figure(
+            prg, entries, objects.VEHICLE_SPRITES, 1)))
+    table = bytearray()
+    for sprites, blob in figures:
+        if len(chunks[-1]) + len(blob) > chunk_size:
+            chunks.append(b"")
+        table += struct.pack("<2BH", len(chunks) - 1, sprites, len(chunks[-1]))
+        chunks[-1] += blob
+    return bytes(table)
+
+
 def _flags(obj):
     return (SOLID * obj.solid | TALKS * obj.talks
             | TURNS * (obj.type == TURNS_TO_PLAYER)
@@ -40,7 +81,8 @@ def pack_actors(world, chunk_size):
     16-byte records of x, y, facing, movement, flags, hardware sprites, frame
     chunk and offset, slot, event flag that decides presence, offset of the
     source record in the script chunk, and script start relative to that. Gift
-    boxes have their opened-flag and item numbers in the last two.
+    boxes have their opened-flag and item numbers in the last two, and markers
+    the flag that they set in place of the first.
     """
     lists, chunks, seen = {}, [bytearray()], {}
     for number, found in enumerate(objects.objects(world)):

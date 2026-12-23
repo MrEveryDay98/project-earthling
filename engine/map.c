@@ -63,5 +63,5 @@ void map_run(void) BANKED {
     } while (!(keys & (J_A | J_B | J_START)));
     picture_hide();
     while (joypad()) vsync();
-    world_warp(state.x, state.y, state.facing);
+    world_return();
 }

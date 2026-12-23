@@ -118,8 +118,9 @@ sprite, `dx, dy, flags, tile`, for as many sprites as the type's sprite count:
 - the sprite's top left is at `16X - 24 + dx`, `16Y - 40 + dy` in map pixels
 
 0x10-0x17, 0x22, 0x28, 0x2B and 0x2C have two frames per facing. The offset of a
-facing's first frame is the byte at 0x3EBF1 + facing * 8. The second is used
-while stepping. Other types only use the first entry (gift boxes: two). **[run]**
+facing's first frame is the byte at 0x3EBF1 + facing * 8. The second is shown
+for the first half of each step, and by 0x28 for the first half of every tick.
+Other types only use the first entry (gift boxes: two). **[run]**
 
 The four sprite palettes at 0x3CF9C apply everywhere. **[run]**
 
@@ -169,7 +170,7 @@ instruction chose.
 | 16 n value T | 4 | T if counter n is below the value |
 | 17 n value | 3 | store a byte in the save state at 0x7400 + n |
 | 18 T | 2 | choose a character; T on cancel |
-| 19 n | 2 | select character n |
+| 19 n | 2 | select character n, who need not be in the party **[run]** |
 | 1A n T | 3 | is the selected character n |
 | 1B T | 2 | T if no money was earned since the last report |
 | 1C T | 2 | enter a number; T on cancel |
@@ -189,22 +190,22 @@ instruction chose.
 | 2F, 30 T | 2 | the same for storage |
 | 31 n T | 3 | select the nth item in the bag; T if none |
 | 32 n | 2 | multiply the number by n percent |
-| 33 n T | 3 | is character n in the party |
+| 33 n T | 3 | is character n in the party; selects them |
 | 36 T | 2 | is the player facing the object's recorded facing |
 | 37 text16 T1 T2 | 5 | two-way choice; T1 on the second, T2 on cancel |
 | 38, 39 T | 2 | does the party, storage hold any item |
 | 3A n T | 3 | select the nth party member; T if none |
-| 3B type | 2 | turn the object into another type |
-| 3C n | 2 | write 0x000E **[?]** |
+| 3B type | 2 | turn the object into another type; only used with 0x26, which runs away **[run]** |
+| 3C n | 2 | how the picture goes at the next warp, see below |
 | 3D x16 y16 | 5 | move the player, packed like a door destination |
-| 3E ptr16 | 3 | walk a path, then continue with the next instruction |
+| 3E ptr16 | 3 | walk a path, then continue with the next instruction **[run]** |
 | 3F n | 2 | trigger object n of the list |
 | 41 | 1 | return to the last save point |
-| 42, 43 n T | 3 | character n joins, leaves; T on failure |
+| 42, 43 n T | 3 | character n joins, leaves; T if the party is full, or without n. Selects n **[run]** |
 | 44 n | 2 | start battle n, then continue |
 | 45 | 1 | multiply the number by the party members, without those who have fainted except the first |
-| 46-4B, 4D | 2, except 4A and 4D: 1 | vehicles and other forced movement **[?]** |
-| 4C n | 2 | change the travel state **[?]** |
+| 46-4B, 4D | 2, except 4A and 4D: 1 | vehicles, see below **[run]** |
+| 4C n | 2 | back on foot, facing n **[run]** |
 | 4E | 1 | store the party's saved data **[?]** |
 | 4F T | 2 | is the object at its original position |
 | 50, 60 T | 2 | T if HP, PP is below the maximum |
@@ -220,25 +221,104 @@ instruction chose.
 | 62, 63 T | 2 | put aside, recall one item |
 | 65 T | 2 | T unless all eight bits at 0x761E are set |
 | 66 | 1 | ask for the player's own name, see [title-format.md](title-format.md) **[run]** |
-| 56, 5F, 64, 67-6B | 1 | special scenes **[?]** |
+| 5F | 1 | characters 1 and 2 learn to teleport |
+| 64 | 1 | the party dances on a stage; music 0x23 |
+| 67 | 1 | darken the background by one step of brightness |
+| 68 | 1 | flash the palette 20 times in three pale tints |
+| 69 | 1 | shake the picture sideways by 4 pixels, 16 times |
+| 6A | 1 | four sprites meet at the object, then the screen turns white |
+| 56, 6B | 1 | special scenes **[?]** |
 | 07, 0E, 5E | 1 | unused: the handler loops forever |
 
 ### Paths (3E)
 
 Pairs of `command, ticks`, ended by a byte below 0x10: 0 restores the object's
 normal behaviour, other values leave it standing. Command bits: 0-2 direction,
-3 keep the facing, 5 visible (clear = not drawn), 7 stay in place. **[code]**
-Bit 6 affects the player's following movement **[?]**.
+3 keep the facing, 5 visible (clear = not drawn), 6 hold the player, 7 stay in
+place. **[run]** The object is solid but does not talk until its path ends.
+
+While any object is on a path the player cannot move on their own. Without bits
+6 and 7 they follow: each tick they take the step that the object took in the
+tick before. Their first step goes where they are facing. If several objects
+walk, the last one in the list has its way. Objects do not stop the player then,
+but walls and doors work, and going through a door ends all paths. A forced step
+that a wall prevents ends the following. **[run]**
+
+The script goes on in the tick in which the last command has run out. A path
+that is empty from the start never comes back to it. **[code]**
+
+### Steps
+
+In each tick objects on paths move first, then the player, then the followers.
+Bits 6 and 7 of the target's collision byte matter to the player too **[run]**:
+
+- 0x80 alone: stairs. The direction turns by 45 degrees against the clock (right
+  becomes up and right, left becomes down and left) and is tested again.
+- 0xC0: a ladder. The player faces up.
+- 0x40: open to the tank and the boat, which can go nowhere else.
+
+### Followers
+
+The party's four structs come before the objects'. Each member does what the one
+ahead did in the tick before: it takes over their facing and their step. All
+stand still if the player does. After a warp everybody is on the player's place,
+and they step out one after another. A new member appears behind the last one, on
+the side that person has their back to. When one leaves, those behind take over
+the places ahead. Fainted members use the frames 0xA0 further on. **[run]**
+
+Character 6 has 10 sprites and CHR banks of its own: 0x70, and 0x72 in every
+other tick while moving, for the other leg. **[code]**
+
+### Vehicles
+
+The followers are not drawn in most of them. n is a facing 0-7. **[run]**
+
+| Opcode | Vehicle | Pixels per frame | Movement |
+|---|---|---|---|
+| 46 n | none: the party disappears | 1 | none, until 4C |
+| 47 n | aeroplane | 4 | on paths, through everything; the last 5 of 15 ticks after boarding go up and left |
+| 48 n | tank | 2 | free, over collision bit 6 |
+| 49 n | boat | 1 | free, over collision bit 6 |
+| 4A | train | 4 | on its own route; see below |
+| 4B n | ropeway | 1 | on paths, through everything; the player is drawn as usual |
+| 4D | | | the aeroplane lands: down and left for 5 ticks |
+
+For the train, the data of the selected item (0x90 or more) is the place where
+the ride starts, and pointer number item - 0x90 at 0x25DE6 is its route. That is
+`command, ticks` pairs as in a path. A byte below 0x10 ends a stretch, followed by
+the place where it goes on, packed like a door's destination. If the byte is 0,
+the journey ends there. There are no objects during the ride.
+
+### Leaving (3C)
+
+| n | Picture |
+|---|---|
+| 0 | fades out |
+| 1 | the same, with the sound of a door |
+| 2 | fades to white, with a sound |
+| 3 | flashes, then fades |
+| 4 | whirlpool, everything blue |
+| 5 | stars, everything blue, with a sound |
+| 6 | fades out |
+| 7 | the ending and the credits |
+
+After 3, 6 and 7 the party arrives behind each other, not on one place. **[run]**
 
 ### In the port
 
 `engine/script.c` runs this bytecode as it is. A script ends at the first opcode
-it does not support: 3B, 3C, 3E, 41-44, 46-4E, 5F,
-62-64 and 67-6B. These differ from the source:
+it does not support: 41, 44, 4E, 62-64, 6A and 6B. `engine/motion.c` moves the
+party and everything on paths, and `engine/effects.c` has the palette effects.
+These differ from the source:
 
 - 1F: shown in the window's border. 5B-5D: silent. 17: ignored.
 - 57: gives the experience needed for level 2, as nobody has gained any.
 - 09, 37: B counts as "no" and "cancel".
+- 3C: silent. 4 and 5 only fade to blue, and 7 only fades out.
+- The list of objects stays the same until paths and all vehicles but the train
+  have come to an end, also where another list begins.
+- Character 6 always lifts the same leg.
+- B does not make the player run.
 
 One button both talks and checks: the check event follows if talking brought up
 no text.
@@ -252,8 +332,8 @@ See [menu-format.md](menu-format.md), which also covers the characters.
 Decoding every header, every script from its start through all jumps and calls,
 every path, and every 8-byte door and gift box accounts for all of the three
 banks except four gaps of 1-4 bytes and the ends of the banks. Those are filled
-with 0xFF, except that 0x25DE6 starts 12 pointers to command, value data that no
-object list refers to. Its use is unknown **[?]**.
+with 0xFF, except that 0x25DE6 starts 12 pointers to the train's routes, which no
+object list refers to.
 No two items overlap, so the instruction lengths are right for every opcode the
 maps use. Not used by any map, so known from code only: 07, 0E, 24, 34, 5D, 5E
 and 6B.

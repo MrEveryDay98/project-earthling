@@ -31,8 +31,7 @@ uint16_t party_restore(uint16_t *value, uint16_t maximum, uint16_t amount) {
     return amount;
 }
 
-void party_cure(uint8_t index, uint8_t conditions) {
-    character_t *who = MEMBER(index);
+void party_cure(character_t *who, uint8_t conditions) {
     if (who->condition & conditions & CONDITION_FAINTED) who->hp = who->max_hp;
     who->condition &= ~conditions;
 }

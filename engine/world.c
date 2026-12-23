@@ -1,15 +1,16 @@
 // The scrolling world: map decoding, collision, doors and the player.
 //
-// Positions are metatile corners, as in the source game: the player is drawn
-// centred on (x*16, y*16). The camera keeps that point mid-screen, so 10x10
-// metatiles cover the view at rest and each step draws one incoming edge. The
-// 32x32 hardware tilemap acts as a 16x16-metatile ring buffer.
+// Positions are metatiles, as in the source game. The camera keeps the top left
+// corner of the player's metatile mid-screen, so 10x10 metatiles cover the view
+// at rest and each step draws one incoming edge. The 32x32 hardware tilemap
+// acts as a 16x16-metatile ring buffer.
 #include <gb/cgb.h>
 #include <gb/gb.h>
 #include <string.h>
 
 #include "actors.h"
 #include "command.h"
+#include "motion.h"
 #include "music.h"
 #include "pack.h"
 #include "screens.h"
@@ -29,9 +30,7 @@
 // Area layout
 #define AREA_FILL_BLOCK 32
 #define AREA_SIZE 33
-// Player layout
-#define PLAYER_FRAMES 32
-#define PLAYER_TILES (PLAYER_FRAMES + 8 * 16)
+#define PLAYER_TILES 32 // after the palettes
 
 #define VIEW 10
 #define VIEW_BEFORE 5 // metatiles left of / above the player's corner
@@ -58,14 +57,10 @@ typedef struct {
 static asset_t regions[REGIONS]; // data == 0 where a region does not exist
 static asset_t tilesets[2];
 static asset_t doors;
-static asset_t player;
-static uint8_t frames[8 * 16];
 
 static sector_t current; // the sector the player is in
+static uint8_t actor_list; // the object list loaded
 static uint8_t fill_block;
-static uint16_t player_x, player_y;
-static uint8_t facing, walk_frame;
-static uint16_t pixel_x, pixel_y;
 
 #define MESSAGE_NOBODY_THERE 901
 
@@ -126,7 +121,7 @@ static void draw_cell(uint16_t x, uint16_t y) {
 }
 
 static void draw_edge(uint8_t direction) {
-    uint16_t x = player_x - VIEW_BEFORE, y = player_y - VIEW_BEFORE;
+    uint16_t x = PLAYER.r.x - VIEW_BEFORE, y = PLAYER.r.y - VIEW_BEFORE;
     uint8_t i;
     if (direction == RIGHT) x += VIEW - 1;
     if (direction == DOWN) y += VIEW - 1;
@@ -137,14 +132,16 @@ static void draw_edge(uint8_t direction) {
     }
 }
 
-// Makes the player's sector current, loading whatever differs from the last.
+// Makes the player's sector current, loading whatever differs from the last, or
+// everything. RETURN does not put people back where they started.
+enum { STEP, ARRIVE, RETURN };
 static void enter_sector(uint8_t force) {
     sector_t next;
     asset_t area;
-    uint8_t i;
+    uint8_t i, list;
 
-    if (!in_world(player_x, player_y)) return;
-    read_sector(player_x, player_y, &next);
+    if (!in_world(PLAYER.r.x, PLAYER.r.y)) return;
+    read_sector(PLAYER.r.x, PLAYER.r.y, &next);
     if (!force && next.area != current.area) return; // only doors change area
     for (i = 0; i != 2; i++) {
         if (force || next.chr[i] != current.chr[i]) {
@@ -155,7 +152,13 @@ static void enter_sector(uint8_t force) {
     }
     if (force || next.objects != current.objects) {
         if (!pack_find(ASSET_DOORS, next.objects, &doors)) doors.data = 0;
-        actors_load(next.objects, !force);
+    }
+    list = motion_busy & MOTION_HIDES_ACTORS ? NONE : next.objects;
+    if (force == RETURN) {
+        actors_load_tiles(0);
+    } else if (force || (list != actor_list && !(motion_busy & MOTION_KEEPS_ACTORS))) {
+        actor_list = list;
+        actors_load(actor_list, !force);
     }
     if (force && pack_find(ASSET_AREA, 0, &area)) {
         pack_map(&area);
@@ -167,22 +170,21 @@ static void enter_sector(uint8_t force) {
 }
 
 static void present(void) {
-    actors_update(player_x, player_y);
-    actors_draw(pixel_x, pixel_y, frames + ((uint8_t)(facing << 1 | walk_frame) << 4));
-    vsync();
-    move_bkg((uint8_t)pixel_x - DEVICE_SCREEN_PX_WIDTH / 2,
-             (uint8_t)pixel_y - DEVICE_SCREEN_PX_HEIGHT / 2);
+    actors_update();
+    actors_redraw();
+    move_bkg((uint8_t)camera_x - DEVICE_SCREEN_PX_WIDTH / 2,
+             (uint8_t)camera_y - DEVICE_SCREEN_PX_HEIGHT / 2);
 }
 
-static void show(void) {
+static void show(uint8_t back) {
     uint8_t i, j;
     DISPLAY_OFF;
-    enter_sector(1);
-    pixel_x = player_x << 4;
-    pixel_y = player_y << 4;
+    enter_sector(back ? RETURN : ARRIVE);
+    if (back) motion_return();
+    else motion_arrive();
     for (j = 0; j != VIEW; j++)
         for (i = 0; i != VIEW; i++)
-            draw_cell(player_x - VIEW_BEFORE + i, player_y - VIEW_BEFORE + j);
+            draw_cell(PLAYER.r.x - VIEW_BEFORE + i, PLAYER.r.y - VIEW_BEFORE + j);
     SPRITES_8x8;
     SHOW_BKG;
     SHOW_SPRITES;
@@ -190,23 +192,12 @@ static void show(void) {
     present();
 }
 
-// Collision bits 0-3 block one quadrant of a metatile, bit 4 blocks all of it,
-// and bit 5 makes the quadrants block sideways movement too.
-uint8_t world_blocked(uint8_t direction, uint16_t from_x, uint16_t from_y) {
-    cell_t target, here;
-    uint8_t t, h;
-    read_cell(from_x + step_x[direction], from_y + step_y[direction], &target);
-    read_cell(from_x, from_y, &here);
-    t = target.collision;
-    h = here.collision;
-    switch (direction) {
-        case UP: return (t & 0x16) || (h & 0x09);
-        case DOWN: return (t & 0x19) || (h & 0x06);
-        case RIGHT:
-            return (t & 0x30) == 0x10 || ((t & 0x20) && (t & 0x1C)) || ((h & 0x20) && (h & 0x03));
-        default:
-            return (t & 0x30) == 0x10 || ((t & 0x20) && (t & 0x13)) || ((h & 0x20) && (h & 0x0C));
-    }
+uint8_t world_collision(uint16_t x, uint16_t y) {
+    KEEP_BANK;
+    cell_t cell;
+    read_cell(x, y, &cell);
+    RESTORE_BANK;
+    return cell.collision;
 }
 
 uint8_t world_in_list(uint16_t x, uint16_t y) {
@@ -216,7 +207,8 @@ uint8_t world_in_list(uint16_t x, uint16_t y) {
     return sector.objects == current.objects && sector.area == current.area;
 }
 
-static uint8_t take_door(uint16_t x, uint16_t y) {
+uint8_t world_door(uint16_t x, uint16_t y, uint8_t enter) {
+    KEEP_BANK;
     const door_t *door;
     uint8_t left;
     if (!doors.data) return 0;
@@ -224,52 +216,58 @@ static uint8_t take_door(uint16_t x, uint16_t y) {
     door = (const door_t *)(doors.data + 1);
     for (left = doors.data[0]; left; left--, door++) {
         if (door->x == x && door->y == y) {
-            player_x = door->to_x;
-            player_y = door->to_y;
-            facing = door->to_facing;
+            if (!enter) break;
+            PLAYER.r.x = door->to_x;
+            PLAYER.r.y = door->to_y;
+            PLAYER.r.facing = door->to_facing;
             world_music(door->song);
-            show();
-            return 1;
+            show(0);
+            break;
         }
     }
-    return 0;
+    RESTORE_BANK;
+    return left != 0;
 }
 
-static void step(uint8_t direction) {
-    uint16_t x = player_x + step_x[direction], y = player_y + step_y[direction];
-    uint8_t i, touched;
-    facing = direction;
-    if (take_door(x, y)) return;
-    touched = actor_at(x, y, ACTOR_TALKS);
-    if (actor_at(x, y, ACTOR_SOLID) || world_blocked(direction, player_x, player_y)) {
-        // Triggers inside walls work too.
-        if (touched) script_run(touched, EVENT_TOUCH, facing);
-        return;
+void world_advance(int8_t dx, int8_t dy) {
+    KEEP_BANK;
+    uint8_t i;
+    if (dx | dy) {
+        PLAYER.r.x += dx;
+        PLAYER.r.y += dy;
+        PLAYER.offset_x = -(dx << 4);
+        PLAYER.offset_y = -(dy << 4);
+        enter_sector(0);
+        if (dx) draw_edge(dx > 0 ? RIGHT : LEFT);
+        if (dy) draw_edge(dy > 0 ? DOWN : UP);
     }
-    player_x = x;
-    player_y = y;
+    for (i = 0; i != 16; i += PLAYER.pace) present();
+    RESTORE_BANK;
+}
+
+void world_settle(void) {
+    KEEP_BANK;
     enter_sector(0);
-    draw_edge(direction);
-    for (i = 0; i != 16; i++) {
-        pixel_x += step_x[direction];
-        pixel_y += step_y[direction];
-        if (i == 8) walk_frame ^= 1;
-        present();
-    }
-    if (touched) script_run(touched, EVENT_TOUCH, facing);
+    RESTORE_BANK;
 }
 
 void actors_redraw(void) {
-    actors_draw(pixel_x, pixel_y, frames + ((uint8_t)(facing << 1 | walk_frame) << 4));
+    actors_draw();
     vsync();
 }
 
 void world_warp(uint16_t x, uint16_t y, uint8_t direction) {
     KEEP_BANK;
-    player_x = x;
-    player_y = y;
-    facing = direction;
-    show();
+    PLAYER.r.x = x;
+    PLAYER.r.y = y;
+    PLAYER.r.facing = direction;
+    show(0);
+    RESTORE_BANK;
+}
+
+void world_return(void) {
+    KEEP_BANK;
+    show(1);
     RESTORE_BANK;
 }
 
@@ -279,9 +277,9 @@ void world_music(uint8_t song) {
 }
 
 void world_store(void) {
-    state.x = player_x;
-    state.y = player_y;
-    state.facing = facing;
+    state.x = PLAYER.r.x;
+    state.y = PLAYER.r.y;
+    state.facing = PLAYER.r.facing;
 }
 
 uint8_t world_area(void) {
@@ -289,7 +287,7 @@ uint8_t world_area(void) {
 }
 
 uint8_t world_ahead(uint8_t flag) {
-    return actor_at(player_x + step_x[facing], player_y + step_y[facing], flag);
+    return actor_at(PLAYER.r.x + step_x[PLAYER.r.facing], PLAYER.r.y + step_y[PLAYER.r.facing], flag);
 }
 
 // The source game has separate commands for talking and checking. Here one
@@ -304,11 +302,11 @@ static void talk(void) {
             return;
         }
         if (actor->r.flags & ACTOR_TURNS) {
-            actor->r.facing = facing ^ 2;
+            actor->r.facing = PLAYER.r.facing ^ 2;
             actors_redraw();
         }
-        if (script_run(number, EVENT_TALK, facing)) return;
-        if (script_run(number, EVENT_CHECK, facing)) return;
+        if (script_run(number, EVENT_TALK, PLAYER.r.facing)) return;
+        if (script_run(number, EVENT_CHECK, PLAYER.r.facing)) return;
     }
     dialogue_show(MESSAGE_NOBODY_THERE);
     dialogue_close();
@@ -316,39 +314,39 @@ static void talk(void) {
 
 void world_init(void) {
     uint8_t i;
+    asset_t player;
     for (i = 0; i != REGIONS; i++)
         if (!pack_find(ASSET_REGION, i, &regions[i])) regions[i].data = 0;
     if (pack_find(ASSET_PLAYER, 0, &player)) {
         pack_map(&player);
         set_sprite_palette(0, 4, (const palette_color_t *)player.data);
-        memcpy(frames, player.data + PLAYER_FRAMES, sizeof(frames));
         set_sprite_data(0, 128, player.data + PLAYER_TILES);
     }
-    player_x = state.x;
-    player_y = state.y;
-    facing = state.facing;
+    PLAYER.r.x = state.x;
+    PLAYER.r.y = state.y;
+    PLAYER.r.facing = state.facing;
     world_music(state.song);
 }
 
 void world_run(void) {
     uint8_t keys, previous = J_SELECT;
-    show();
+    show(0);
     while (1) {
         keys = joypad();
         if (keys & ~previous & J_SELECT) return;
-        if (keys & ~previous & J_A) {
+        if ((keys & ~previous & J_A) && !motion_busy) {
             talk();
             keys = joypad();
         }
-        if (keys & ~previous & J_START) {
+        if ((keys & ~previous & J_START) && !motion_busy) {
             command_menu();
             keys = joypad();
         }
         previous = keys;
-        if (keys & J_DOWN) step(DOWN);
-        else if (keys & J_UP) step(UP);
-        else if (keys & J_LEFT) step(LEFT);
-        else if (keys & J_RIGHT) step(RIGHT);
+        if (keys & J_DOWN) motion_step(DOWN);
+        else if (keys & J_UP) motion_step(UP);
+        else if (keys & J_LEFT) motion_step(LEFT);
+        else if (keys & J_RIGHT) motion_step(RIGHT);
         present();
     }
 }

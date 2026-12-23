@@ -22,6 +22,14 @@ except (ImportError, RuntimeError) as error:
 STEPS = {"up": (0, -1), "right": (1, 0), "down": (0, 1), "left": (-1, 0)}
 
 
+MIDDLE = (80, 64)  # where the player's sprites are on screen
+
+
+def beside(x, y):
+    """Screen position of someone this many metatiles from the player."""
+    return MIDDLE[0] + x * 16, MIDDLE[1] + y * 16
+
+
 class Span:
     def __init__(self, low, high):
         self.low, self.high = low, high
@@ -170,7 +178,7 @@ class EngineTest(unittest.TestCase):
     def test_actors(self):
         machine = self.start(fixture.build(), actors=True)
         gb = machine.gb
-        middle = (72, 64)
+        middle = MIDDLE
         self.assertIn((middle[0] - 32, middle[1]), self.sprites(gb))  # the statue
         tiles = bytes(gb.memory[1, 0x8000:0x8800])
         chr_ = gfx.nes_to_gb_tiles(fixture.build().chr)
@@ -189,7 +197,7 @@ class EngineTest(unittest.TestCase):
             seen.update(figures)
         self.assertGreater(len(seen), 20)  # the wanderer gets around...
         for x, y in seen:  # ...but not through the fence
-            self.assertIn((x - 72) / 16 + 99, Span(96, 103))
+            self.assertIn((x - 80) / 16 + 99, Span(96, 103))
             self.assertIn((y - 64) / 16 + 200, Span(196, 203))
 
     def keys(self, gb, *keys):
@@ -214,7 +222,7 @@ class EngineTest(unittest.TestCase):
         self.assertIsNone(self.answer(gb, "a"))
 
         self.assertIsNone(self.answer(gb, "left"))  # next to the statue
-        ghost = (72, 64 + 16)
+        ghost = beside(0, 1)
         page = self.answer(gb, "a")
         self.assertEqual(page[0], "Hi Name!")
         self.assertEqual(page[1][1:], "Yes      No")
@@ -562,6 +570,13 @@ class EngineTest(unittest.TestCase):
         options = dict(actors=True, bag=(fixture.CHART,))
         machine = self.start(fixture.build(), **options)
         gb = machine.gb
+        home = beside(0, -3)
+        others = set(self.sprites(gb)) - {home}
+        for _ in range(500):  # until the wanderer is away from home
+            gb.tick(16, False)
+            away = set(self.sprites(gb)) - others
+            if any(abs(s[0] - home[0]) + abs(s[1] - home[1]) > 32 for s in away):
+                break
         self.assertEqual(self.answer(gb, "start", "a", "a", "a")[0], "Unfolded.")
         self.keys(gb, "a")
         blob = machine.model.a[pack.PICTURE, 3]
@@ -589,13 +604,156 @@ class EngineTest(unittest.TestCase):
             gb.button_release(key)
             gb.tick(2, False)
         self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]), (256 - 160, 29 * 8 - 144))
-        self.keys(gb, "b")
+        gb.button("b", 4)
+        seen = []
+        for _ in range(60):
+            gb.tick(1, False)
+            seen += set(self.sprites(gb)) - others
         machine.check(self)
+        (x, y), = away  # still there, or a step further
+        self.assertLessEqual(abs(seen[0][0] - x) + abs(seen[0][1] - y), 16, seen)
 
         gb = self.start(fixture.build(), start=fixture.INDOORS, **options).gb
         self.keys(gb, "start", "a", "a", "a")
         self.assertEqual(self.answer(gb, "a")[:2], ["Unfolded.", "No use."])
         self.assertIsNone(self.answer(gb, "a"))
+
+    def assertAt(self, gb, place):
+        x, y = place
+        self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]),
+                         ((x * 16 - 80) & 255, (y * 16 - 72) & 255))
+
+    def test_path(self):
+        x, y = fixture.GUIDE
+        gb = self.start(fixture.build(), actors=True, start=(x, y + 1)).gb
+        self.answer(gb, "up")
+        gb.button("a", 4)
+        gb.tick(30, False)
+        self.assertAt(gb, (x, y + 1))  # held while the guide goes right
+        self.assertNotIn(beside(0, -1), self.sprites(gb))
+        gb.button("start", 4)  # ignored
+        gb.tick(150, False)
+        self.assertEqual(self.window(gb)[0], "Oh well.")
+        # The guide went 2 right, 3 up and 2 right. The player followed a step
+        # behind, from the place below where the guide had been at first.
+        self.assertAt(gb, (x + 1, y - 3))
+        self.assertIn(beside(3, 0), self.sprites(gb))
+        self.assertIsNone(self.answer(gb, "a"))
+        self.answer(gb, "up")
+        self.assertAt(gb, (x + 1, y - 4))  # free again
+
+    def test_party(self):
+        x, y = fixture.JOINER
+        gb = self.start(fixture.build(), actors=True, start=(x + 1, y)).gb
+        self.answer(gb, "left")
+        alone = len(self.sprites(gb))
+        self.assertEqual(self.answer(gb, "a")[0], "I count 0.")
+        self.assertEqual(len(self.sprites(gb)), alone + 2)  # already behind the player
+        self.assertIsNone(self.answer(gb, "a"))
+        self.assertIn(beside(1, 0), self.sprites(gb))
+        self.assertIn(beside(2, 0), self.sprites(gb))
+        self.answer(gb, "down")
+        self.assertAt(gb, (x + 1, y + 1))
+        self.assertIn(beside(0, -1), self.sprites(gb))
+        self.assertIn(beside(1, -1), self.sprites(gb))
+        self.answer(gb, "down", "up")  # they swap places with those who turn back
+        self.assertIn(beside(0, 0), self.sprites(gb))
+
+        self.answer(gb, "up", "left")
+        self.assertEqual(self.answer(gb, "a")[0], "Oh well.")
+        self.assertEqual(len(self.sprites(gb)), alone + 1)
+        self.assertIsNone(self.answer(gb, "a"))
+
+        # Flashes, then goes elsewhere, where the party stands in line.
+        self.answer(gb, "up")
+        before, seen, shaken = self.palettes(gb), set(), set()
+        gb.button("a", 4)
+        for _ in range(900):
+            gb.tick(1, False)
+            shaken.add(gb.memory[0xFF43])
+            seen.add(self.palettes(gb))
+        self.assertGreater(len(seen), 3)
+        self.assertGreater(len(shaken), 1)
+        self.assertEqual(self.palettes(gb), before)
+        self.assertAt(gb, fixture.WARP_TO)
+        self.assertIn(beside(-1, 0), self.sprites(gb))
+        # One object there shows two pictures in turn, another one trembles.
+        pictures, places = set(), set()
+        for _ in range(600):
+            gb.tick(1, False)
+            places.update(self.sprites(gb))
+            pictures.add(tuple(self.tiles(gb)))
+        self.assertEqual(len(pictures), 2)
+        middle = beside(-2, 2)
+        around = {p for p in places if max(abs(p[0] - middle[0]), abs(p[1] - middle[1])) < 3}
+        self.assertEqual(around, {middle, (middle[0], middle[1] - 1),
+                                  (middle[0], middle[1] + 1), (middle[0] - 1, middle[1])})
+
+    def palettes(self, gb):
+        index, out = gb.memory[0xFF68], []
+        for i in range(32):
+            gb.memory[0xFF68] = i
+            out.append(gb.memory[0xFF69])
+        gb.memory[0xFF68] = index
+        return bytes(out)
+
+    def test_flight(self):
+        x, y = fixture.FLEER
+        gb = self.start(fixture.build(), actors=True, start=(x, y + 2)).gb
+        self.answer(gb, "up")
+        gb.button("a", 4)
+        gb.tick(24, False)
+        self.assertAt(gb, (x, y + 1))
+        self.assertNotIn(beside(0, -1), self.sprites(gb))
+        gb.tick(40, False)
+        self.answer(gb, "up", "up", "up")
+        self.assertAt(gb, (x, y - 2))
+
+    def test_train(self):
+        x, y = fixture.STATION
+        gb = self.start(fixture.build(), actors=True, start=(x, y + 1)).gb
+        self.answer(gb, "up")
+        before = len(self.sprites(gb))
+        gb.button("a", 4)
+        places = []
+        for _ in range(400):
+            gb.tick(1, False)
+            if gb.memory[0xFF40] & 0x80:
+                places.append((gb.memory[0xFF43], gb.memory[0xFF42], len(self.sprites(gb))))
+        stretches = [(fixture.RIDE_FROM, (7, 3)), (fixture.RIDE_OVER, (5, 0))]
+        for (x, y), (dx, dy) in stretches:
+            for i in (0, dx):
+                # Two cars of nine sprites, and nobody else.
+                self.assertIn(((x + i) * 16 - 80 & 255, (y + dy * (i > 0)) * 16 - 72 & 255, 5),
+                              set(places))
+        self.assertAt(gb, fixture.RIDE_TO)
+        self.assertEqual(len(self.sprites(gb)), before)  # the train is gone
+        self.answer(gb, "down")
+        self.assertAt(gb, (fixture.RIDE_TO[0], fixture.RIDE_TO[1] + 1))
+
+    def test_tank_and_stairs(self):
+        x, y = fixture.TANK
+        machine = self.start(fixture.build(), actors=True, start=(x, y + 1))
+        gb = machine.gb
+        self.answer(gb, "up", "a", "down")
+        self.assertAt(gb, (x, y + 1))  # it only drives on the track
+        end = fixture.TANK_STOP
+        gb.button_press("right")
+        gb.tick(8 * (end[0] - x) + 20, False)  # twice as fast as on foot
+        gb.button_release("right")
+        gb.tick(20, False)
+        self.assertAt(gb, end)
+        self.answer(gb, "right")
+        self.assertAt(gb, end)  # on foot again, which the track is not for
+
+        x, y = fixture.STAIRS_BLOCK[0] * 4, fixture.STAIRS_BLOCK[1] * 4
+        gb = self.start(fixture.build(), actors=True, start=(x - 1, y)).gb
+        self.answer(gb, "right")
+        self.assertAt(gb, (x, y - 1))
+        self.answer(gb, *["right"] * 4, *["down"] * 4)
+        self.assertAt(gb, (x + 4, y + 3))
+        self.answer(gb, "left")
+        self.assertAt(gb, (x + 3, y + 4))
 
     def test_trigger_inside_a_wall(self):
         x, y = fixture.TRIGGER

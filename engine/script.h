@@ -26,6 +26,9 @@ void script_select(uint8_t item); // sets its name, and its price as the number
 // These work on bags and storage.
 uint8_t script_find(const uint8_t *slots, uint8_t count, uint8_t item); // slot, or count
 uint8_t script_add(uint8_t *slots, uint8_t count, uint8_t item); // returns 0 if full
+// Sends the party to a place once the script ends (packed like a door's
+// destination, see docs/objects-format.md).
+void script_travel(uint16_t x, uint16_t y);
 void script_remove(uint8_t *slots, uint8_t count, uint8_t slot);
 
 #endif

@@ -1,0 +1,40 @@
+// What moves the party: its own steps, scripts and vehicles.
+#ifndef MOTION_H
+#define MOTION_H
+#include <gb/gb.h>
+
+// How the party travels
+enum { ON_FOOT, ABSENT, AEROPLANE, TANK, BOAT, TRAIN, ROPEWAY };
+
+#define MOTION_KEEPS_ACTORS 2 // even where another object list begins
+#define MOTION_HIDES_ACTORS 4 // nobody is seen from the train
+extern uint8_t motion_busy; // nonzero while the player may do no more than walk
+
+// Walks (UP to LEFT), and runs the script of whatever is walked into.
+void motion_step(uint8_t direction) BANKED;
+// Whether the map blocks a step from here. Directions count clockwise from up,
+// eight to the turn.
+uint8_t motion_blocked(uint8_t direction, uint16_t x, uint16_t y) BANKED;
+// Gathers the party where the player is, after a warp. They stand behind each
+// other if motion_in_line.
+void motion_arrive(void) BANKED;
+extern uint8_t motion_in_line;
+void motion_return(void) BANKED; // reloads the party's pictures
+// Shows the party as the state has it. New members appear behind the last one.
+void motion_party(void) BANKED;
+
+// Sends an actor along a path at this offset in the script chunk. Its script
+// goes on from resume at the end.
+void motion_path(uint8_t actor, uint16_t path, uint8_t resume) BANKED;
+// Makes an actor run off the screen for good.
+void motion_flee(uint8_t actor) BANKED;
+// Takes the party on board, or off again with ON_FOOT. The argument is a facing
+// of eight, or for the train the number of its route.
+void motion_ride(uint8_t vehicle, uint8_t argument) BANKED;
+void motion_land(void) BANKED; // begins an aeroplane's landing
+// Moves everybody until the player is free again (returns 0) or a script is due
+// (returns its actor): from motion_resume, or from its start if that is 0.
+uint8_t motion_run(void) BANKED;
+extern uint8_t motion_resume;
+
+#endif

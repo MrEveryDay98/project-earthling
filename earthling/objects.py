@@ -16,20 +16,35 @@ GIFT = 0x20
 # WANDER steps in a random direction 1 time in 8, WANDER_OFTEN 1 in 2; TURN
 # faces a random way 1 time in 2; TREMBLE shakes by a pixel 1 time in 16;
 # TREMBLE_WANDER steps 1 time in 4 and shakes otherwise.
-STILL, WANDER, WANDER_OFTEN, TURN, TREMBLE, TREMBLE_WANDER = range(6)
+# ANIMATED shows its two frames in turn. MARK sets an event flag when near.
+STILL, WANDER, WANDER_OFTEN, TURN, TREMBLE, TREMBLE_WANDER, ANIMATED, MARK = range(8)
 MOVEMENT = {0x11: WANDER, 0x15: WANDER, 0x12: WANDER_OFTEN, 0x16: WANDER_OFTEN,
             0x22: WANDER_OFTEN, 0x13: TURN, 0x17: TURN, 0x21: TREMBLE,
-            0x27: TREMBLE_WANDER}
+            0x27: TREMBLE_WANDER, 0x28: ANIMATED, 0x29: MARK}
+MARKER = 0x29
 # Handlers that pick the frames for the current facing; others use frame 0.
 FACES = (*range(0x10, 0x18), 0x22, 0x28, 0x2B, 0x2C)
-# Handler that alternates its two frames even while standing still.
-ANIMATED = (0x28,)
 # Handlers that load their own CHR bank in place of the list's.
 TYPE_CHR = {0x28: 0x74, 0x2B: 0x72, 0x2C: 0x74}
 # Handlers that hide the object depending on the flag its script starts with.
 CONDITIONAL = (*range(0x14, 0x18), *range(0x1C, 0x20), 0x21, 0x27, 0x28,
                0x2B, 0x2C, 0x2D)
 HIDE_IF_SET, HIDE_IF_CLEAR = 5, 6
+
+# Party members' 64-byte records; bytes 0x1D (sprite count in the low bits) and
+# 0x1E (frame pointer) say what they look like. Fainted ones use other frames.
+CHARACTERS, CHARACTER_SIZE, CHARACTER_COUNT = 0x31E40, 64, 7
+FAINTED = 0xA0
+# Vehicles, from the scripts' instructions for boarding them: the first frame
+# entry, the offset of the frame for each facing (0-7), and the facings in which
+# it takes turns with the next one.
+VEHICLE_SPRITES = 9
+FOUR_WAYS = (0, 0, 8, 16, 16, 16, 24, 0)
+VEHICLES = (  # aeroplane, tank, boat, front and rear of the train
+    (0x8AFC, FOUR_WAYS, range(8)), (0x8B1C, FOUR_WAYS, range(8)),
+    (0x8B3C, FOUR_WAYS, range(8)),
+    (0x8A28, (20, 20, 28, 4, 4, 0, 12, 16), (0, 4)),
+    (0x8A28, (16, 20, 28, 4, 0, 0, 12, 16), (0, 4)))
 
 # Script instruction sizes in bytes, opcode included, for opcodes 0x00-0x6B.
 OPCODE_SIZES = bytes.fromhex(
@@ -78,7 +93,8 @@ def _decode(prg, base, list_index, slot):
         x >> 6, y >> 6, kind, y & 7,
         solid=bool(attributes & 0x80), talks=bool(attributes & 0x40),
         movement=MOVEMENT.get(kind, STILL),
-        hide_op=hide_op, hide_flag=prg[script + 1] if hide_op else 0,
+        hide_op=hide_op, hide_flag=(prg[script + 1] if hide_op else
+                                    prg[base + 4] if kind == MARKER else 0),
         item=gift & 0x7F, gift_flag=(gift & 0x80) << 1 | flag,
         sprites=sprites,
         frames=SPRITES + u16(prg, base + 4) - 0x8000 if sprites else 0,
@@ -115,9 +131,14 @@ def frame(prg, obj, facing=None, step=0):
     at = obj.frames + step * 4
     if obj.type in FACES:
         at += prg[FACING_FRAMES + (obj.facing if facing is None else facing) * 8]
+    return picture(prg, at, obj.sprites)
+
+
+def picture(prg, at, sprites):
+    """The frame whose entry is at this PRG offset, see frame()."""
     pointer, first_tile, palettes = struct.unpack_from("<HBB", prg, at)
     out = []
-    for i in range(obj.sprites):
+    for i in range(sprites):
         dx, dy, flags, tile = prg[SPRITES + pointer - 0x8000 + i * 4:][:4]
         if flags & 0x10:
             tile += first_tile

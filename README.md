@@ -57,8 +57,10 @@ title leads to three slots for saved games, which can be copied and erased.
 Conversations run the source game's own scripts, including yes/no questions,
 story flags (people appear and disappear with them), items, money, shops, the
 bank, storage and saving (on the cartridge). A script stops early when
-it reaches something the engine cannot do yet: battles, characters walking in
-cutscenes, party members joining and vehicles.
+it reaches something the engine cannot do yet, such as a battle.
+
+People walk about in cutscenes and lead the player along, party members join, leave
+and walk behind the player, and the train, aeroplane, tank and boat work.
 
 START opens the command menu: goods, PSI and state. Every item and PSI has its
 effect outside battle, except for travelling by PSI. The town map is shown at its full
@@ -67,7 +69,7 @@ size; scroll it with the D-pad.
 All 52 songs are converted. The first room, doors and scripts choose the song;
 battles don't yet. The two drum samples are imitated with noise.
 
-Not working yet: trembling objects, the ending, battles, gaining
+Not working yet: the ending, battles, gaining
 experience and sound effects. Map pieces that change with the story stay in their
 new-game state, and doors the story locks are always open.
 

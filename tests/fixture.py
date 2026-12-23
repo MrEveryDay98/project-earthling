@@ -50,13 +50,38 @@ STATUE_SCRIPT = bytes((
     0x0D, WHISTLE, 38, 0x08, 5, 0, 0x00))        # 32-38
 CLERK = (113, 193)
 CLERK_SCRIPT = bytes((0x0A, 12, 0x66, 0x08, 10, 0, 0x00))  # asks the player's name, says it
+# A stage of its own, all in area B.
+GUIDE = (200, 300)  # leads the player along a path
+GUIDE_PATH = bytes((0x72, 2, 0x30, 3, 0x32, 2, 0xF6, 1, 0))
+GUIDE_SCRIPT = bytes((0x0A, 14, 0x3E, 0x00, 0x87, 0x08, 8, 0, 0x00))
+# Two members join, or the first of them leaves. Joining goes on to select a
+# character who is not in the party.
+JOINER, JOINED = (239, 302), 10
+JOINER_SCRIPT = bytes((
+    0x0A, 34, 0x12, JOINED, 18, 0x43, 2, 34, 0x08, 8, 0, 0x00,     # record offsets 6-17
+    0x42, 2, 34, 0x42, 3, 34, 0x19, 5, 0x1A, 5, 34, 0x10, JOINED,  # 18-30
+    0x08, 7, 0, 0x00))
+WARPER, WARP_TO = (240, 301), (250, 320)  # shakes, flashes, darkens, then warps
+WARPER_SCRIPT = bytes((0x0A, 19, 0x69, 0x68, 0x67, 0x3C, 6, 0x3D)) + struct.pack(
+    "<2HB", WARP_TO[0] << 6, WARP_TO[1] << 6 | 2, 0)
+SPINNER, SHAKER = (252, 322), (248, 322)
+MARKER, MARKED = (245, 298), 11  # sets this flag when near
+FLEER = (240, 297)  # runs away if the flag is set
+FLEER_SCRIPT = bytes((0x0A, 13, 0x12, MARKED, 13, 0x3B, 0x26, 0x00))
+# Sells a train ride: along a bend, then a straight stretch elsewhere.
+STATION, TICKET = (220, 300), 0x90
+STATION_SCRIPT = bytes((0x0A, 11, 0x25, TICKET, 0x4A, 0x00))
+RIDE_FROM, RIDE_OVER, RIDE_TO = (230, 330), (260, 330), (220, 302)
+TANK, TANK_STOP = (271, 300), (280, 301)  # it drives on TRACK only
+TANK_SCRIPT = bytes((0x0A, 10, 0x48, 2, 0x00))
+TRACK_BLOCKS, STAIRS_BLOCK = ((68, 75), (69, 75), (70, 75)), (77, 75)
 LIST_CHR = 0x62
 DOOR = (103, 200, 300, 400)  # x, y, to_x, to_y
 FIRST_SONG, DOOR_SONG = 3, 5
 AREA_A, AREA_B, AREA_C = 1, 2, 3
 INDOORS = (330, 400)  # in area C, where maps don't work
 CHR_A, CHR_B = 4, 5
-OPEN, WALL, BORROWED, FILL = 0, 1, 2, 3  # block numbers
+OPEN, WALL, BORROWED, FILL, TRACK, STAIRS = range(6)  # block numbers
 
 
 # Original test messages: id -> tokens.
@@ -165,8 +190,10 @@ def put_music(prg):
 
 
 def character(bag=()):
-    """The first character's record. HP 15 of 40, PP 5 of 9, one healing PSI."""
-    return (struct.pack("<3x4H6B3B2H8x", 40, 9, 11, 12, 13, 14, 15, 16, 17, 1, 0, 0, 0, 15, 5)
+    """The first character's record. HP 15 of 40, PP 5 of 9, one healing PSI,
+    drawn like the actors."""
+    return (struct.pack("<3x4H6B3B2H5xBH", 40, 9, 11, 12, 13, 14, 15, 16, 17, 1, 0, 0, 0, 15, 5,
+                        4, 0x8000)
             + bytes(bag).ljust(16, b"\0") + bytes((0, 0x80)).ljust(16, b"\0"))
 
 
@@ -250,6 +277,17 @@ def put_title(prg, chr_):
     put(chr_, title.OK_LABEL, block("Good? ")[:-1] + bytes((title.OK_LABEL_END,)))
 
 
+def put_ride(prg):
+    def place(position, facing=2):
+        return struct.pack("<2H", position[0] << 6, position[1] << 6 | facing)
+
+    struct.pack_into("<H", prg, 0x25DE6, 0x9E00)
+    ride = (bytes((0x12, 4, 0x13, 3, 1)) + place(RIDE_OVER)
+            + bytes((0x12, 5, 0x90, 2, 0)) + place(RIDE_TO))
+    prg[0x25E00:0x25E00 + len(ride)] = ride
+    GOODS[TICKET] = ("Ride", *place(RIDE_FROM), 0)
+
+
 def build():
     prg, chr_ = bytearray(0x40000), bytearray(0x40000)
     for tile in range(len(chr_) // 16):  # every tile encodes its own number
@@ -257,7 +295,8 @@ def build():
 
     for chr_bank in (CHR_A, CHR_B):
         base, slot = (chr_bank >> 1 | 1) * 0x2000, chr_bank & 3
-        for block, metatile in ((OPEN, 0), (WALL, 1), (BORROWED, 0x80), (FILL, 3)):
+        for block, metatile in ((OPEN, 0), (WALL, 1), (BORROWED, 0x80), (FILL, 3),
+                                (TRACK, 2), (STAIRS, 4)):
             for i in range(16):
                 prg[base + slot * 0x400 + block * 16 + i] = metatile
                 prg[base + 0x1000 + slot * 0x400 + block * 16 + i] |= (block & 3) << 6
@@ -266,6 +305,8 @@ def build():
                 prg[base + 0x1000 + slot * 0x200 + metatile * 4 + i] |= (
                     metatile * 4 + i + chr_bank)
         prg[world.COLLISION + chr_bank * 0x80 + 1] = 0x1F
+        prg[world.COLLISION + chr_bank * 0x80 + 2] = 0x50
+        prg[world.COLLISION + chr_bank * 0x80 + 4] = 0x80
 
     def put_block(x, y, value):
         prg[(y >> 5) * 0x4000 + (y & 31) * 256 + x] = value
@@ -287,6 +328,9 @@ def build():
                  (26, 50), (24, 51)):
         put_block(x, y, WALL)
     put_block((100 >> 2) + 1, (200 >> 2) + 1, BORROWED)
+    for x, y in TRACK_BLOCKS:
+        put_block(x, y, TRACK)
+    put_block(*STAIRS_BLOCK, STAIRS)
     put_block((100 >> 2) + 2, (200 >> 2), 0x80 | 9)  # via saved state
 
     for area in (AREA_A, AREA_B, AREA_C):
@@ -299,9 +343,8 @@ def build():
         for i in range(count):  # all lists empty...
             struct.pack_into("<H", prg, at + i * 2, 0x8000 + count * 2)
     at = 0x10 * 0x2000  # ...except number 7, with one door and one non-door
-    struct.pack_into("<H", prg, at + 14, 0x8100)
-    struct.pack_into("<10H", prg, at + 0x100, 0x8120, 0x8140, 0x8180, 0x81C0, 0x8200,
-                     0x8240, 0x8280, 0x82C0, 0x8300, 0)
+    struct.pack_into("<H", prg, at + 14, 0x8040)
+    struct.pack_into("<20H", prg, at + 0x40, 0x8120, *range(0x8140, 0x85C0, 64), 0)
     x, y, to_x, to_y = DOOR
     struct.pack_into("<4H", prg, at + 0x120, x << 6 | 1, y << 6 | 2, to_x << 6 | DOOR_SONG,
                      to_y << 6 | 4)
@@ -310,11 +353,16 @@ def build():
             (0x10, STATUE, STATUE_SCRIPT), (0x12, WANDERER, bytes(1)),
             (0x14, GHOST, bytes((objects.HIDE_IF_CLEAR, GHOST_FLAG, 0))),
             (objects.GIFT, GIFT, gift), None, (0x10, SHOP, SHOP_SCRIPT),
-            (0x10, TELLER, TELLER_SCRIPT), (0x10, CLERK, CLERK_SCRIPT))):
+            (0x10, TELLER, TELLER_SCRIPT), (0x10, CLERK, CLERK_SCRIPT),
+            (0x10, GUIDE, GUIDE_SCRIPT),
+            (0x10, JOINER, JOINER_SCRIPT), (0x10, WARPER, WARPER_SCRIPT),
+            (0x28, SPINNER, bytes(1)), (0x21, SHAKER, bytes(1)),
+            (0x10, FLEER, FLEER_SCRIPT), (0x10, STATION, STATION_SCRIPT),
+            (0x10, TANK, TANK_SCRIPT))):
         if not thing:
             continue  # the trigger's place, below
         kind, (x, y), rest = thing
-        picture = 0x8040 if kind == objects.GIFT else 0x8000
+        picture = {objects.GIFT: 0x8040, 0x28: 0x8030}.get(kind, 0x8000)
         record = struct.pack("<3H", x << 6 | kind, y << 6 | 4, picture) + rest
         prg[at + 0x140 + i * 64:at + 0x140 + i * 64 + len(record)] = record
         # Four sprites; solid, talks (not the gift box), script at offset 6.
@@ -325,6 +373,13 @@ def build():
     struct.pack_into("<2H6B", prg, at + 0x240, x << 6 | 0x1B, y << 6,
                      0x35, 9, 0x08, 8, 0, 0)
     prg[objects.TYPE_ATTRIBUTES + 0x1B * 4 + 3] = 0x44  # talks, script at offset 4
+    x, y = TANK_STOP
+    struct.pack_into("<2H5B", prg, at + 0x540, x << 6 | 0x1B, y << 6, 0x35, 8, 0x4C, 4, 0)
+    x, y = MARKER
+    struct.pack_into("<2H2B", prg, at + 0x580, x << 6 | objects.MARKER, y << 6, MARKED, 0)
+    prg[objects.TYPE_ATTRIBUTES + objects.MARKER * 4 + 3] = 0x45
+    prg[at + 0x700:at + 0x700 + len(GUIDE_PATH)] = GUIDE_PATH
+    put_ride(prg)
     for i in range(items.COUNT):
         struct.pack_into("<H", prg, items.ITEMS + i * 8, 0x8000)
     at = 1

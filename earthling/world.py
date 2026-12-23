@@ -113,19 +113,6 @@ class World:
         return u16(self.state, 4) & 63
 
     def player(self):
-        """4 sprite palettes, 8 frames (up, right, down, left; 2 each) of four
-        (dx, dy, tile, attributes) sprites, then 128 tiles."""
-        out = bytearray(
-            gfx.nes_palettes_to_gbc(self.prg[SPRITE_PALETTES:][:16]))
-        for frame in range(8):
-            pointer, first_tile, palettes = struct.unpack_from(
-                "<HBB", self.prg, SPRITES + frame * 4)
-            for i in range(4):
-                dx, dy, flags, tile = self.prg[
-                    SPRITES + pointer - 0x8000 + i * 4:][:4]
-                palette = palettes >> (flags & 3) * 2 & 3
-                if flags & 0x10:
-                    tile += first_tile
-                out += bytes(((dx - 0x10) & 255, (dy - 0x20) & 255, tile & 127,
-                              (flags & 0xC0) >> 1 | palette))
-        return bytes(out) + gfx.nes_to_gb_tiles(self.chr[SPRITE_CHR:][:0x800])
+        """4 sprite palettes, then 128 tiles."""
+        palettes = gfx.nes_palettes_to_gbc(self.prg[SPRITE_PALETTES:][:16])
+        return palettes + gfx.nes_to_gb_tiles(self.chr[SPRITE_CHR:][:0x800])

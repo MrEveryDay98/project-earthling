@@ -1,0 +1,531 @@
+#pragma bank 4
+// What moves the party. As in the source game, everything here advances in
+// ticks of one metatile step: first the actors on paths, which may tell the
+// player how to move, then the player, then those who follow. See
+// docs/objects-format.md.
+#include "motion.h"
+
+#include <string.h>
+
+#include "actors.h"
+#include "pack.h"
+#include "screens.h"
+#include "script.h"
+#include "state.h"
+
+#define NOWHERE 0x80 // instead of a direction: stand still
+
+// Path commands: a direction and
+#define PATH_KEEP_FACING 0x08
+#define PATH_VISIBLE 0x20
+#define PATH_HOLD_PLAYER 0x40
+#define PATH_STAY 0x80
+#define PATH_COMMANDS 0x10 // smaller values end the path
+#define FLEEING 0xFFFF // in place of a path
+
+// In forced, with a direction or NOWHERE
+#define THROUGH_SOLIDS 0x10
+#define FORCED 0x70
+#define AFTER_WARP 0xCF
+
+#define CHR_EVE 0x70 // sprite tiles of the one large party member, and the train
+#define CHR_VEHICLES 0x74
+#define ROUTES_CHUNK 2 // of the scripts, where the train's routes are
+#define ROUTES 0x1DE6
+
+#define TAKE_OFF 0x0F
+#define LANDING 0xF8
+
+typedef struct {
+    uint8_t actor; // 0 = unused
+    uint8_t command, ticks;
+    uint16_t next;
+    uint8_t resume;
+    uint8_t flags, movement; // the actor's own
+} path_t;
+
+typedef struct {
+    uint8_t chunk, sprites;
+    uint16_t frames;
+} figure_t; // ASSET_PLAYER 1
+
+#define MAX_PATHS 8
+
+uint8_t motion_busy, motion_resume, motion_in_line;
+static path_t paths[MAX_PATHS];
+static uint8_t running; // paths in use
+static uint8_t forced; // what the player must do, or 0
+// Each member does what the one ahead did a tick ago.
+static uint8_t last_way[PARTY], last_facing[PARTY];
+static uint8_t figures[PARTY]; // shown now: number in the asset + 1, 0 = nothing
+static uint8_t vehicle;
+static uint8_t height; // counts the ticks of taking off and landing
+static asset_t rails;
+static uint16_t rail; // offset of what the train does next
+static uint8_t rail_command, rail_ticks;
+// What happened in this tick
+static uint8_t way; // the player's step
+static uint8_t warped, finished, touched, waiting;
+static uint8_t at_door; // the player is, but a script comes first
+static uint16_t door_x, door_y;
+
+static const int8_t way_x[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+static const int8_t way_y[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+static const uint8_t facings[8] = {UP, UP, RIGHT, DOWN, DOWN, DOWN, LEFT, UP};
+static const uint8_t paces[] = {1, 1, 4, 2, 1, 4, 1};
+
+// For diagonal steps: what blocks them in the target, the cell beside the
+// player, the one above or below, and the player's own.
+static const uint8_t corners[4][4] = {
+    {0x14, 0x08, 0x02, 0x01}, {0x18, 0x04, 0x01, 0x02},
+    {0x11, 0x02, 0x08, 0x04}, {0x12, 0x01, 0x04, 0x08}};
+
+// Collision bits 0-3 block one quadrant of a metatile, bit 4 blocks all of it,
+// and bit 5 makes the quadrants block sideways movement too.
+uint8_t motion_blocked(uint8_t direction, uint16_t x, uint16_t y) BANKED {
+    uint16_t to_x = x + way_x[direction], to_y = y + way_y[direction];
+    uint8_t t = world_collision(to_x, to_y), h = world_collision(x, y);
+    const uint8_t *corner;
+    switch (direction) {
+        case 0: return (t & 0x16) || (h & 0x09);
+        case 4: return (t & 0x19) || (h & 0x06);
+        case 2:
+            return (t & 0x30) == 0x10 || ((t & 0x20) && (t & 0x1C)) || ((h & 0x20) && (h & 0x03));
+        case 6:
+            return (t & 0x30) == 0x10 || ((t & 0x20) && (t & 0x13)) || ((h & 0x20) && (h & 0x0C));
+    }
+    corner = corners[direction >> 1];
+    return (t & corner[0]) || (h & corner[3]) || (world_collision(to_x, y) & corner[1])
+        || (world_collision(x, to_y) & corner[2]);
+}
+
+static void update_busy(void) {
+    motion_busy = 0;
+    if (running || (vehicle && vehicle != TRAIN)) motion_busy = MOTION_KEEPS_ACTORS;
+    if (forced || vehicle) motion_busy |= 1;
+    if (vehicle == TRAIN) motion_busy |= MOTION_HIDES_ACTORS;
+}
+
+// The party
+
+static uint8_t figure_of(uint8_t i) {
+    uint8_t character = state.party[i];
+    if (vehicle == ABSENT) return 0;
+    if (vehicle == TRAIN) return i < 2 ? 2 * CHARACTERS + 4 + i : 0;
+    if (i && vehicle) return 0;
+    if (vehicle >= AEROPLANE && vehicle <= BOAT) return 2 * CHARACTERS + 1 + vehicle - AEROPLANE;
+    if (character && (MEMBER(i)->condition & CONDITION_FAINTED)) character += CHARACTERS;
+    return character;
+}
+
+static void place(uint8_t i, uint8_t facing) {
+    actors[i].r.x = PLAYER.r.x;
+    actors[i].r.y = PLAYER.r.y;
+    actors[i].offset_x = actors[i].offset_y = 0;
+    actors[i].r.facing = last_facing[i] = facing;
+    last_way[i] = NOWHERE;
+}
+
+static void gather(uint8_t facing) {
+    uint8_t i;
+    for (i = 0; i != PARTY; i++) {
+        place(i, facing);
+        actors[i].r.sprites = figures[i] = 0;
+    }
+}
+
+static void show_party(void) {
+    actor_t *actor = actors;
+    figure_t figure;
+    uint8_t i, number, bank;
+    for (i = 0; i != PARTY; i++, actor++) {
+        number = figure_of(i);
+        if (number == figures[i]) continue;
+        if (!number) {
+            actor->r.sprites = 0;
+        } else {
+            pack_read(ASSET_PLAYER, 1, (uint16_t)(number - 1) * sizeof(figure), &figure, sizeof(figure));
+            actor->r.sprites = figure.sprites;
+            actor->r.chunk = figure.chunk;
+            actor->r.frames = figure.frames;
+            if (figure.sprites > 4) {
+                bank = number > 2 * CHARACTERS && vehicle != TRAIN ? CHR_VEHICLES : CHR_EVE;
+                actors_load_chr(bank, 1, LCDC_REG & LCDCF_ON);
+            }
+        }
+        figures[i] = number;
+    }
+}
+
+// Lines new members, or all, up behind the one before.
+static void line_up(uint8_t all) {
+    uint8_t i, facing;
+    for (i = 1; i != PARTY; i++) {
+        if (vehicle || !state.party[i] || (figures[i] && !all)) continue;
+        facing = actors[i - 1].r.facing;
+        place(i, facing);
+        actors[i].r.x = actors[i - 1].r.x - step_x[facing];
+        actors[i].r.y = actors[i - 1].r.y - step_y[facing];
+        last_way[i] = facing << 1;
+    }
+}
+
+void motion_party(void) BANKED {
+    line_up(0);
+    show_party();
+}
+
+void motion_return(void) BANKED {
+    memset(figures, 0, sizeof(figures));
+    show_party();
+}
+
+static void shift(actor_t *actor, uint8_t direction) {
+    int8_t dx = way_x[direction], dy = way_y[direction];
+    actor->r.x += dx;
+    actor->r.y += dy;
+    actor->offset_x = -(dx << 4);
+    actor->offset_y = -(dy << 4);
+    actor->pace = PLAYER.pace;
+}
+
+static void move_followers(void) {
+    actor_t *actor = &actors[1];
+    uint8_t i, ahead = way, facing = PLAYER.r.facing, mine;
+    if (vehicle) return;
+    for (i = 1; i != PARTY && figures[i]; i++, actor++) {
+        if (ahead & NOWHERE) return;
+        mine = last_facing[i];
+        last_facing[i] = facing;
+        actor->r.facing = facing = mine;
+        mine = last_way[i];
+        last_way[i] = ahead;
+        ahead = mine;
+        if (mine & NOWHERE) return;
+        shift(actor, mine);
+    }
+}
+
+// Paths
+
+static void release(path_t *path) {
+    actor_t *actor = actor_get(path->actor);
+    if (path->next == FLEEING) {
+        actor->r.flags = 0;
+        actor->hidden = 1;
+    } else {
+        actor->r.flags = path->flags;
+        actor->r.movement = path->movement;
+        actor->hidden = 0;
+        actors_refresh();
+    }
+    path->actor = 0;
+    running--;
+    forced = 0;
+}
+
+static path_t *path_of(uint8_t number) {
+    actor_t *actor = actor_get(number);
+    path_t *path, *unused = 0;
+    for (path = paths; path != paths + MAX_PATHS; path++) {
+        if (path->actor == number) return path;
+        if (!path->actor) unused = path;
+    }
+    if (!unused) return 0;
+    running++;
+    unused->actor = number;
+    unused->flags = actor->r.flags;
+    unused->movement = actor->r.movement;
+    actor->r.flags &= ACTOR_SOLID;
+    actor->r.movement = STILL;
+    return unused;
+}
+
+static uint8_t path_byte(uint16_t at) {
+    asset_t scripts;
+    pack_find(ASSET_SCRIPTS, actors_script_chunk, &scripts);
+    return pack_byte(&scripts, at);
+}
+
+void motion_path(uint8_t actor, uint16_t start, uint8_t resume) BANKED {
+    path_t *path = path_of(actor);
+    if (!path) return;
+    path->next = start;
+    path->ticks = 0;
+    path->resume = resume;
+    // The player's first forced step.
+    last_way[0] = (vehicle && vehicle != ROPEWAY ? facings[PLAYER.r.facing] : PLAYER.r.facing) << 1;
+    update_busy();
+}
+
+void motion_flee(uint8_t actor) BANKED {
+    path_t *path = path_of(actor);
+    if (!path) return;
+    path->next = FLEEING;
+    path->command = 0; // has not turned round yet
+    update_busy();
+}
+
+static uint8_t flee(actor_t *actor) {
+    if ((uint16_t)(actor->r.x - PLAYER.r.x + 6) > 12 || (uint16_t)(actor->r.y - PLAYER.r.y + 6) > 12)
+        return 0;
+    shift(actor, actor->r.facing << 1);
+    shift(actor, actor->r.facing << 1);
+    actor->offset_x <<= 1;
+    actor->offset_y <<= 1;
+    actor->pace = 2;
+    return 1;
+}
+
+static void move_paths(void) {
+    path_t *path;
+    actor_t *actor;
+    uint8_t command, last = 0;
+    if (!running) return;
+    for (path = paths; path != paths + MAX_PATHS; path++) {
+        if (!path->actor) continue;
+        actor = actor_get(path->actor);
+        if (path->next == FLEEING) {
+            if (!path->command) actor->r.facing ^= 2;
+            path->command = 1;
+            if (flee(actor)) forced = FORCED | NOWHERE;
+            else release(path);
+            continue;
+        }
+        if (!path->ticks) {
+            command = path_byte(path->next);
+            if (command < PATH_COMMANDS) continue;
+            path->command = command;
+            path->ticks = path_byte(path->next + 1);
+            path->next += 2;
+        }
+        command = path->command;
+        // Of several, the last one in the list has its way.
+        if (!--path->ticks && path->actor > finished && path_byte(path->next) < PATH_COMMANDS) {
+            finished = path->actor;
+            motion_resume = path->resume;
+        }
+        actor->hidden = !(command & PATH_VISIBLE);
+        if (!(command & PATH_KEEP_FACING)) actor->r.facing = facings[command & 7];
+        if (!(command & PATH_STAY)) shift(actor, command & 7);
+        if (path->actor < last) continue;
+        last = path->actor;
+        forced = FORCED;
+        if (command & (PATH_HOLD_PLAYER | PATH_STAY)) forced |= NOWHERE;
+        else forced |= command & 7;
+    }
+}
+
+// Lets go of the actors whose path has ended.
+static void end_paths(void) {
+    path_t *path;
+    for (path = paths; path != paths + MAX_PATHS; path++)
+        if (path->actor && path->next != FLEEING && !path->ticks
+            && path_byte(path->next) < PATH_COMMANDS)
+            release(path);
+}
+
+// The player and vehicles
+
+static void walk(void) {
+    uint16_t x, y;
+    uint8_t number, solid, collision;
+    PLAYER.r.facing = facings[way];
+    while (1) {
+        x = PLAYER.r.x + way_x[way];
+        y = PLAYER.r.y + way_y[way];
+        if (world_door(x, y, !finished)) {
+            if (finished) {
+                at_door = 1;
+                door_x = x;
+                door_y = y;
+                way = NOWHERE;
+            } else {
+                warped = 1;
+            }
+            return;
+        }
+        solid = 0;
+        number = actor_at(x, y, ACTOR_TALKS | ACTOR_SOLID);
+        if (number) {
+            solid = actor_get(number)->r.flags & ACTOR_SOLID;
+            if (!(actor_get(number)->r.flags & ACTOR_TALKS)) number = 0;
+        }
+        // Triggers inside walls work too.
+        if (number && !(solid && (way & 1))) touched = number;
+        if ((solid && !(forced & THROUGH_SOLIDS)) || motion_blocked(way, PLAYER.r.x, PLAYER.r.y)) {
+            way = NOWHERE;
+            return;
+        }
+        collision = world_collision(x, y);
+        if (!(collision & 0x80)) return;
+        if (collision & 0x40) { // ladder
+            PLAYER.r.facing = UP;
+            return;
+        }
+        if (!way) return;
+        way--; // stairs: right becomes up and right, left becomes down and left
+    }
+}
+
+static void drive(void) {
+    uint16_t x = PLAYER.r.x + way_x[way], y = PLAYER.r.y + way_y[way];
+    uint8_t number = actor_at(x, y, ACTOR_TALKS);
+    PLAYER.r.facing = way;
+    if (number) touched = number;
+    if ((actor_at(x, y, ACTOR_SOLID) && !(forced & THROUGH_SOLIDS))
+        || (!forced && !(world_collision(x, y) & 0x40)))
+        way = NOWHERE;
+}
+
+static void fly(void) {
+    PLAYER.r.facing = way;
+    if (!height) return;
+    if (height < 0x80) {
+        if (--height < 5) way = 7;
+    } else {
+        if (height++ < 0xFD) way = 5;
+    }
+}
+
+static uint8_t rail_byte(void) {
+    return pack_byte(&rails, rail++);
+}
+
+static uint16_t rail_word(void) {
+    uint8_t low = rail_byte();
+    return low | ((uint16_t)rail_byte() << 8);
+}
+
+static void ride_train(void) {
+    uint16_t x, y;
+    if (!rail_ticks) {
+        rail_command = rail_byte();
+        if (rail_command < PATH_COMMANDS) { // to the next stretch, or out
+            x = rail_word();
+            y = rail_word();
+            if (!rail_command) vehicle = ON_FOOT;
+            update_busy();
+            world_music((uint8_t)x & 63);
+            world_warp(x >> 6, y >> 6, vehicle ? (uint8_t)y & 7 : ((uint8_t)y & 7) >> 1);
+            warped = 1;
+            return;
+        }
+        rail_ticks = rail_byte();
+    }
+    rail_ticks--;
+    if (rail_command & PATH_STAY) return;
+    way = rail_command & 7;
+    PLAYER.r.facing = way;
+    actors[1].r.facing = last_way[1] ^ 4; // the last car faces backwards
+    shift(&actors[1], last_way[1]);
+    last_way[1] = way;
+}
+
+static void move_player(uint8_t wanted) {
+    way = wanted;
+    if (vehicle == TRAIN) {
+        ride_train();
+        return;
+    }
+    if (forced) {
+        way = NOWHERE;
+        if (!(forced & NOWHERE)) {
+            way = last_way[0];
+            last_way[0] = forced & 7;
+            waiting = way; // for one tick, after a warp
+        }
+    }
+    if (vehicle == ABSENT) way = NOWHERE;
+    if (way & NOWHERE) return;
+    switch (vehicle) {
+        case ON_FOOT: walk(); break;
+        case TANK: case BOAT: drive(); break;
+        case AEROPLANE: fly(); break;
+    }
+}
+
+// Moves everything by a tick. Returns whether there was anything to move.
+static uint8_t tick(uint8_t wanted) {
+    warped = finished = touched = waiting = 0;
+    way = NOWHERE;
+    move_paths();
+    move_player(wanted);
+    if (warped) return 1;
+    if (way & NOWHERE) {
+        if (!running && !waiting && vehicle != TRAIN) return 0;
+        world_advance(0, 0);
+        return 1;
+    }
+    move_followers();
+    world_advance(way_x[way], way_y[way]);
+    return 1;
+}
+
+uint8_t motion_run(void) BANKED {
+    uint8_t moved;
+    if (at_door) world_door(door_x, door_y, 1);
+    motion_party();
+    while (1) {
+        end_paths();
+        if (!running && !forced && vehicle != TRAIN) break;
+        moved = tick(NOWHERE);
+        if (finished) return finished;
+        motion_resume = 0;
+        if (touched) return touched;
+        if (!moved) forced = 0; // something is in the way
+    }
+    update_busy();
+    world_settle();
+    return 0;
+}
+
+void motion_step(uint8_t direction) BANKED {
+    motion_party();
+    tick(direction << 1);
+    if (touched) script_run(touched, EVENT_TOUCH, PLAYER.r.facing);
+}
+
+void motion_arrive(void) BANKED {
+    uint8_t facing = PLAYER.r.facing;
+    memset(paths, 0, sizeof(paths));
+    running = at_door = 0;
+    forced &= AFTER_WARP;
+    if (vehicle == ON_FOOT) PLAYER.pace = 1;
+    gather(facing);
+    if (motion_in_line) line_up(1);
+    motion_in_line = 0;
+    if (vehicle == TRAIN) {
+        rail_ticks = 0;
+        shift(&actors[1], facing ^ 4);
+        actors[1].offset_x = actors[1].offset_y = 0;
+        actors[1].r.facing = facing ^ 4;
+        last_way[1] = facing;
+    }
+    show_party();
+    update_busy();
+}
+
+void motion_ride(uint8_t new_vehicle, uint8_t argument) BANKED {
+    uint8_t old = vehicle;
+    vehicle = new_vehicle;
+    PLAYER.pace = paces[vehicle];
+    height = vehicle == AEROPLANE ? TAKE_OFF : 0;
+    if (vehicle == TRAIN) {
+        pack_find(ASSET_SCRIPTS, ROUTES_CHUNK, &rails);
+        rail = ROUTES + (argument << 1);
+        rail = rail_word() & 0x1FFF;
+    } else if (vehicle == ON_FOOT) {
+        gather(argument >> 1);
+    } else if (vehicle == ROPEWAY) {
+        PLAYER.r.facing = argument >> 1;
+    } else if (vehicle != ABSENT) {
+        PLAYER.r.facing = argument;
+    }
+    show_party();
+    update_busy();
+}
+
+void motion_land(void) BANKED {
+    height = LANDING;
+}
