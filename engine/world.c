@@ -33,7 +33,6 @@
 // Area layout
 #define AREA_FILL_BLOCK 32
 #define AREA_SIZE 33
-#define PLAYER_TILES 32 // after the palettes
 
 #define VIEW 10
 #define VIEW_BEFORE 5 // metatiles left of / above the player's corner

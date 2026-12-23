@@ -34,6 +34,8 @@ enum {
     ASSET_SOUNDS = 32
 };
 
+#define PLAYER_TILES 32 // where the tiles in ASSET_PLAYER 0 start, after four palettes
+
 // ASSET_START: x, y, experience to level 2 for characters 0-7, song
 #define START_EXPERIENCE 4
 #define START_SONG 12

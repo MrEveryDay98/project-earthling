@@ -75,7 +75,7 @@ Wanderers are stopped by every object, solid or not **[code]**.
 | 0x20 | yes | yes | gift box; frame 1 once opened |
 | 0x21 | yes | yes | conditional; 1 tick in 16, trembles by a pixel |
 | 0x26 | yes | yes | runs off screen two metatiles at a time; not placed on any map |
-| 0x27 | yes | yes | conditional; 1 tick in 4 steps, otherwise trembles |
+| 0x27 | yes | yes | conditional; 1 tick in 4 steps, otherwise trembles; its one picture stays the same when it steps **[code]** |
 | 0x28 | yes | no | conditional; animated, loads CHR bank 0x74 |
 | 0x29, 0x2A | no | no | sets, clears the event flag at offset 4; script at 5 |
 | 0x2B | yes | yes | conditional; loads CHR bank 0x72 |

@@ -49,8 +49,6 @@ typedef struct {
 #define CODE_PAGE 3
 #define TABOO_END 1
 
-// ASSET_PLAYER
-#define PLAYER_TILES 160
 #define TILE_UNDERLINE 1
 
 #define NAME_MARK 4 // sprites; the first four are the portrait

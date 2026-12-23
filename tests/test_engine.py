@@ -626,6 +626,9 @@ class EngineTest(unittest.TestCase):
         machine = self.start(fixture.build(), title=True, actors=True)
         gb = machine.gb
         self.keys(gb, "a", "a", "a", "a")
+        # The portraits' and the cursor's tiles
+        self.assertEqual(bytes(gb.memory[0, 0x8000:0x8800]),
+                         machine.model.a[pack.PLAYER, 0][32:])
         self.keys(gb, "start")  # nothing typed yet
         self.assertEqual(self.whole_row(gb, 2)[4:13], "this one?")
         self.keyboard(gb, fixture.TAKEN[0])

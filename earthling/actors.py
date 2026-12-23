@@ -12,11 +12,13 @@ TURNS_TO_PLAYER = 0x10  # the one type that does so when talked to
 def _frames(prg, obj, banks):
     """8 frames (up, right, down, left; 2 steps each) of dx, dy, tile, flags.
 
-    Tiles 128-255 move to VRAM bank 1, at 128 * (index of the CHR bank).
+    Tiles 128-255 move to VRAM bank 1, at 128 * (index of the CHR bank). Things that
+    tremble have one picture only, also when they walk; what follows it is another's.
     """
     out = bytearray()
+    steps = (0, 0) if obj.movement == objects.TREMBLE_WANDER else (0, 1)
     for facing in range(0, 8, 2):
-        for step in range(2):
+        for step in steps:
             for dx, dy, tile, flags in objects.frame(prg, obj, facing, step):
                 if tile & 128:
                     tile = tile & 127 | banks.index(obj.chr_bank) << 7

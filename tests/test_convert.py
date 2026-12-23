@@ -139,6 +139,19 @@ class ActorsTest(unittest.TestCase):
         self.assertEqual(marker[:6], fixture.MARKER + (0, objects.MARK, actors.TALKS, 0))
         self.assertEqual(marker[9], fixture.MARKED)
 
+    def test_one_picture(self):
+        """What trembles and walks has no second picture; others show it half the way."""
+        prg = bytearray(fixture.build().prg)
+        statue = objects.objects(world.World(fixture.build()))[7][0]
+        for facing in range(4):
+            prg[statue.frames + facing * 8 + 6] += 4  # the second picture's tiles
+        still = statue._replace(movement=objects.TREMBLE_WANDER)
+        for thing, same in ((statue, False), (still, True)):
+            frames = actors._frames(prg, thing, [fixture.LIST_CHR])
+            pictures = [frames[i:i + 16] for i in range(0, 128, 16)]
+            for first, second in zip(pictures[0::2], pictures[1::2]):
+                self.assertEqual(first == second, same)
+
     def test_figures(self):
         chunks = [b"x" * 0x3F80]
         table = actors.pack_figures(world.World(fixture.build()), chunks, 0x4000)
