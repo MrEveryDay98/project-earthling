@@ -1,1 +1,104 @@
-# project-earthling
+# Project Earthling
+
+A homebrew Game Boy Color port of *Mother* (*EarthBound Beginnings*), built from
+your own legally acquired ROM.
+
+This directory holds only a converter and an engine. It contains no graphics,
+maps, text or music from the game; those are read from your ROM at build time.
+Don't share the ROMs it builds, or commit them (`.gitignore` blocks the usual
+file types).
+
+## Build
+
+Requires Python 3.9+ and [GBDK-2020](https://github.com/gbdk-2020/gbdk-2020/releases)
+4.3 or newer.
+
+```bash
+export GBDK_HOME=/path/to/gbdk
+```
+
+```bash
+python3 -m earthling build path/to/your-rom.nes
+```
+
+Add `--soft-flashes` to replace the original's full-screen flashes, in cutscenes and
+battles, with slow, pale tints. Fast flashes can be dangerous for people with
+photosensitive epilepsy; the soft ones have not been tested with any medical standard.
+
+The result is `build/earthling.gbc`, an MBC5 ROM for any GBC emulator or flash
+cartridge. Supported dump (hash of PRG+CHR, so header differences don't matter):
+
+| Dump | SHA-1 |
+|---|---|
+| EarthBound Beginnings (USA, Europe) (Virtual Console) | `8e9bd7f4d3999c973c1f2c28a995311267586c87` |
+
+The Famicom *Mother* ROM is not supported yet: its offsets have not been checked.
+
+Other commands: `inspect ROM` describes a dump and prints its hash;
+`sheet ROM` exports every tile to a PNG.
+
+## Controls
+
+| Button | Action |
+|---|---|
+| D-pad | Walk |
+| A | Talk, check or open; confirm a choice; dismiss a message |
+| B | Answer no; hold to walk twice as fast, or to print messages faster |
+| Left/Right | Pick an answer |
+| Start | Open the command menu (its Check examines what also talks); finish a name; skip the intro |
+| Select | Open the town map |
+
+## Status
+
+Working: tiles, colours, the whole world map, area palettes, collision, doors,
+the walking player, people and objects (standing, wandering, blocking), talking
+to them, gift boxes, the dialogue window and music. The script is re-wrapped from
+22 to 18 columns at build time.
+
+The game starts with the original's title, music, naming screen and intro text. The
+title leads to three slots for saved games, which can be copied and erased.
+
+Conversations run the source game's own scripts, including yes/no questions,
+story flags (people appear and disappear with them), items, money, shops, the
+bank, storage and saving (on the cartridge).
+
+Battles follow the original's rules: random ones and those of the story, all actions,
+items and PSI, automatic fighting, running away, experience, levels, found items and
+defeat, the scenes before and after the final battle, and the ending with the credits.
+
+People walk about in cutscenes and lead the player along, party members join, leave
+and walk behind the player, and the train, aeroplane, tank and boat work. So do the
+concert and the scenes with melodies.
+
+START opens the command menu: goods, PSI, state, check and setup. Setup gives B and
+SELECT other functions (state, map or run) and sets how long battle messages stay.
+Every item and PSI has its effect outside battle; travelling by PSI needs a run-up,
+which the D-pad steers. The town map is shown at its full size; scroll it with the
+D-pad.
+
+All 52 songs are converted. The first room, doors, scripts and battles choose the
+song. The two drum samples are imitated with noise. All sound effects are converted by
+running the original's sound driver, and play where the original plays them.
+
+## Layout
+
+- `earthling/`: the converter. `world.py`, `objects.py`, `text.py` and `music.py`
+  decode the ROM, `items.py`, `party.py`, `actors.py` and `songs.py` prepare items,
+  characters, map objects and songs, `sounds.py` and `cpu.py` the sound effects,
+  `dialogue.py` re-wraps the script, `battle.py` decodes battles and `fights.py`
+  prepares them, `title.py` prepares the screens before the game and the town map,
+  `ending.py` those after it, `convert.py` lists the assets, `pack.py` links them
+  behind the engine.
+- `engine/`: the GBDK engine. Code is in bank 0 and even banks up to 12; assets start at
+  bank 16.
+- `docs/`: the source ROM's data formats.
+
+## Tests
+
+```bash
+python3 -m unittest discover -t . -s tests
+```
+
+The tests use a synthetic ROM with original content. The engine tests also need
+GBDK and `pip install pyboy`, and are skipped without them. Set `EARTHLING_ROM`
+to your dump to add a random walk through the real world, checked tile by tile.
