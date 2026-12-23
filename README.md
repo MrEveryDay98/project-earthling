@@ -113,7 +113,8 @@ running the original's sound driver, and play where the original plays them.
 - `engine/`: the GBDK engine. Code is in bank 0 and even banks up to 12; assets start at
   bank 16.
 - `web/`: the page that builds the ROM in the browser. `earthling/page.py` is what it runs.
-- `docs/`: the source ROM's data formats.
+- `docs/`: the source ROM's data formats, and [lessons learned](docs/lessons-learned.md), for
+  anyone who starts a similar project.
 
 ## Tests
 
