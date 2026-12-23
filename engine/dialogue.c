@@ -170,9 +170,13 @@ static void raise_window(uint8_t rows) {
     move_win(DEVICE_WINDOW_PX_OFFSET_X, line);
 }
 
+void dialogue_colours(void) {
+    set_bkg_palette(DIALOGUE_PALETTE, 1, palette);
+}
+
 void dialogue_init(void) {
     asset_t font;
-    set_bkg_palette(DIALOGUE_PALETTE, 1, palette);
+    dialogue_colours();
     if (pack_find(ASSET_CHR, FONT_CHR, &font)) {
         pack_map(&font);
         set_bkg_data(128, 128, font.data + 0x800);

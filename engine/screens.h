@@ -5,6 +5,10 @@
 #define TEXT_PALETTE 7
 #define DIALOGUE_PALETTE 6
 
+// Fills the picture with one colour while the next one loads. A switched-off
+// display would be white. world_warp() and world_return() call it if need be.
+void screen_hide(uint16_t colour);
+void load_font(void); // for draw_text(); switches the display off for a while
 void draw_text(uint8_t x, uint8_t y, const char *text);
 void world_music(uint8_t song); // 0 = keep playing
 void world_init(void); // puts the player where the state says
@@ -13,6 +17,7 @@ void world_run(void);
 void viewer_run(void) BANKED;
 
 void dialogue_init(void);
+void dialogue_colours(void);
 // Characters of the game's font
 #define CHAR_SPACE 0xA0
 #define CHAR_DOLLAR 0xA4

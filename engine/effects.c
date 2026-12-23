@@ -6,6 +6,7 @@
 #include <gb/cgb.h>
 
 #include "pack.h"
+#include "screens.h"
 
 #define COLORS 64 // 32 for the background, 32 for sprites
 #define MAP_COLORS 16
@@ -83,8 +84,8 @@ void effect_leave(uint8_t how) BANKED {
         tint(to, i, COLORS);
         wait(4);
     }
-    DISPLAY_OFF;
-    tint(0, 0, COLORS);
+    screen_hide(how == LEAVE_WHITE ? to : 0);
+    set_sprite_palette(0, 8, kept + COLORS / 2);
 }
 
 // A NES colour is a hue and 16 times its brightness, which goes down by one.

@@ -175,6 +175,18 @@ class EngineTest(unittest.TestCase):
         machine.gb.tick(90, False)
         machine.check(self)
 
+    def test_black_while_loading(self):
+        gb = self.start(fixture.build(), start=(fixture.DOOR[0] - 1, fixture.DOOR[1])).gb
+        gb.button("right", 4)
+        frames = []
+        for _ in range(90):
+            gb.tick()
+            low, high = zip(*gb.screen.image.convert("RGB").getextrema())
+            frames.append("white" if min(low) > 240 else "black" if max(high) < 8 else "")
+        self.assertNotIn("white", frames)
+        self.assertIn(frames.count("black"), range(1, 20))
+        self.assertEqual(frames[-1], "")
+
     def sprites(self, gb):
         """Screen positions of all 16x16 figures, the player's included."""
         oam = [tuple(gb.memory[0xFE00 + i * 4 + j] for j in range(4)) for i in range(40)]
@@ -845,6 +857,7 @@ class EngineTest(unittest.TestCase):
         seen, quiet = [], 0
         for _ in range(limit // 4):
             gb.tick(4, False)
+            self.assertTrue(gb.memory[0xFF40] & 0x80)  # a switched-off display is white
             open_ = gb.memory[0xFF40] & 0x20
             quiet = 0 if open_ else quiet + 1
             if quiet > 40:

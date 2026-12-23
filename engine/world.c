@@ -61,6 +61,8 @@ static asset_t doors;
 static sector_t current; // the sector the player is in
 static uint8_t actor_list; // the object list loaded
 static uint8_t fill_block;
+static palette_color_t colours[16]; // of the area
+static uint8_t hidden; // by screen_hide()
 
 #define MESSAGE_NOBODY_THERE 901
 
@@ -160,7 +162,7 @@ static void enter_sector(uint8_t force) {
     if (force && pack_find(ASSET_AREA, 0, &area)) {
         pack_map(&area);
         area.data += (uint16_t)next.area * AREA_SIZE;
-        set_bkg_palette(0, 4, (const palette_color_t *)area.data);
+        memcpy(colours, area.data, sizeof(colours));
         fill_block = area.data[AREA_FILL_BLOCK];
     }
     current = next;
@@ -173,9 +175,21 @@ static void present(void) {
              (uint8_t)camera_y - DEVICE_SCREEN_PX_HEIGHT / 2);
 }
 
+void screen_hide(palette_color_t colour) {
+    uint8_t i;
+    vsync();
+    HIDE_SPRITES;
+    BCPS_REG = BCPSF_AUTOINC;
+    for (i = 32; i; i--) {
+        BCPD_REG = (uint8_t)colour;
+        BCPD_REG = colour >> 8;
+    }
+    hidden = 1;
+}
+
 static void show(uint8_t back) {
     uint8_t i, j;
-    DISPLAY_OFF;
+    if (!hidden) screen_hide(0);
     enter_sector(back ? RETURN : ARRIVE);
     if (back) motion_return();
     else motion_arrive();
@@ -184,9 +198,11 @@ static void show(uint8_t back) {
             draw_cell(PLAYER.r.x - VIEW_BEFORE + i, PLAYER.r.y - VIEW_BEFORE + j);
     SPRITES_8x8;
     SHOW_BKG;
-    SHOW_SPRITES;
-    DISPLAY_ON;
     present();
+    set_bkg_palette(0, 4, colours); // still in vblank
+    dialogue_colours();
+    SHOW_SPRITES;
+    hidden = 0;
 }
 
 uint8_t world_collision(uint16_t x, uint16_t y) {

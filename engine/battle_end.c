@@ -241,7 +241,7 @@ uint8_t battle_run(uint8_t number, uint8_t scripted) BANKED {
     line_up();
     battle_wait(LAST_FRAMES);
     dialogue_close();
-    DISPLAY_OFF;
+    screen_hide(0);
     load_party_palettes();
     if (lost) {
         go_back(battle.result == LOST_STORY);

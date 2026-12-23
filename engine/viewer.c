@@ -9,15 +9,16 @@
 
 #define CHR_PAGES 64
 
+static const palette_color_t text_palette[4] = {
+    RGB(0, 0, 0), RGB(10, 10, 10), RGB(20, 20, 20), RGB(31, 31, 31)};
+
 static void draw_page(uint8_t page) {
     char label[] = "CHR PAGE 000";
     label[9] = '0' + page / 100;
     label[10] = '0' + page / 10 % 10;
     label[11] = '0' + page % 10;
-    DISPLAY_OFF;
     draw_text(2, 0, label);
     pack_load_chr(page);
-    DISPLAY_ON;
 }
 
 static void draw_palette(uint8_t palette) {
@@ -29,8 +30,8 @@ static void draw_palette(uint8_t palette) {
 void viewer_run(void) BANKED {
     uint8_t page = 0, palette = TEXT_PALETTE, x, y, keys, previous = J_SELECT;
 
-    DISPLAY_OFF;
-    HIDE_SPRITES;
+    load_font();
+    screen_hide(0);
     move_bkg(0, 0);
     VBK_REG = VBK_ATTRIBUTES;
     fill_bkg_rect(0, 0, 32, 32, TEXT_PALETTE);
@@ -41,6 +42,7 @@ void viewer_run(void) BANKED {
     draw_palette(palette);
     SHOW_BKG;
     draw_page(page);
+    set_bkg_palette(TEXT_PALETTE, 1, text_palette);
 
     while (1) {
         vsync();

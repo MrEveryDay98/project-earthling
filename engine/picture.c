@@ -50,6 +50,5 @@ uint8_t picture_show(uint8_t id, picture_t *out) {
     set_bkg_palette(0, 4, (const palette_color_t *)buffer);
     set_sprite_palette(PICTURE_SPRITE_PALETTE, 1, (const palette_color_t *)(buffer + 4 * 8));
     SHOW_BKG;
-    DISPLAY_ON;
     return 1;
 }

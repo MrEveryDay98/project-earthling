@@ -111,7 +111,6 @@ static void open_window(void) {
     clear();
     move_win(DEVICE_WINDOW_PX_OFFSET_X, 0);
     SHOW_WIN;
-    DISPLAY_ON;
 }
 
 static void box(uint8_t x, uint8_t y, uint8_t width, uint8_t height) {
@@ -586,9 +585,9 @@ void title_run(void) BANKED {
         }
     }
     while (joypad()) vsync();
+    screen_hide(0);
     HIDE_WIN;
     hide_sprites();
-    DISPLAY_OFF;
 }
 
 #define ROWS 8

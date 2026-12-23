@@ -7,6 +7,12 @@
 #include "screens.h"
 #include "title.h"
 
+void load_font(void) {
+    font_init();
+    font_color(3, 0);
+    font_load(font_ibm);
+}
+
 void draw_text(uint8_t x, uint8_t y, const char *text) {
     for (; *text; text++, x++) {
         VBK_REG = VBK_ATTRIBUTES;
@@ -17,24 +23,19 @@ void draw_text(uint8_t x, uint8_t y, const char *text) {
 }
 
 static void fatal(const char *text) {
+    static const palette_color_t colours[4] = {0, 0, 0, RGB(31, 31, 31)};
+    load_font();
+    set_bkg_palette(TEXT_PALETTE, 1, colours);
     draw_text(0, 0, text);
     SHOW_BKG;
-    DISPLAY_ON;
     while (1) vsync();
 }
 
-static const palette_color_t text_palette[4] = {
-    RGB(0, 0, 0), RGB(10, 10, 10), RGB(20, 20, 20), RGB(31, 31, 31)};
-
 void main(void) {
-    DISPLAY_OFF;
-    font_init();
-    font_color(3, 0);
-    font_load(font_ibm);
+    screen_hide(0);
     if (_cpu != CGB_TYPE) fatal("GBC REQUIRED");
     cpu_fast();
     if (!pack_valid()) fatal("NO ASSET PACK");
-    set_bkg_palette(TEXT_PALETTE, 1, text_palette);
     dialogue_init();
     music_init();
     title_run();

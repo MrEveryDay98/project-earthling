@@ -323,7 +323,7 @@ Measured in the original at 60 frames per second:
 | start | one white frame, then a black circle grows for about 45 frames |
 | coloured hit on an enemy | 3 times colour and black, 3 frames each: 20 changes per second |
 | coloured hit on the party | 10 times colour and black, 2 frames each: 30 changes per second |
-| song | another pale colour every 3 frames: 20 changes per second |
+| song | another pale colour every 6 frames, 8 in turn: 10 changes per second |
 
 ## In the port
 
