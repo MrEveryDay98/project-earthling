@@ -11,6 +11,7 @@
 #include "actors.h"
 #include "pack.h"
 #include "screens.h"
+#include "script.h"
 
 #define WORLD_SIZE 1024 // metatiles per side
 #define REGIONS 8
@@ -24,6 +25,7 @@
 #define METATILE_COLLISION 0xA00
 // Area layout
 #define AREA_FILL_BLOCK 32
+#define AREA_SIZE 33
 // Player layout
 #define PLAYER_FRAMES 32
 #define PLAYER_TILES (PLAYER_FRAMES + 8 * 16)
@@ -151,8 +153,9 @@ static void enter_sector(uint8_t force) {
         if (!pack_find(ASSET_DOORS, next.objects, &doors)) doors.data = 0;
         actors_load(next.objects, !force);
     }
-    if (force && pack_find(ASSET_AREA, next.area, &area)) {
+    if (force && pack_find(ASSET_AREA, 0, &area)) {
         pack_map(&area);
+        area.data += (uint16_t)next.area * AREA_SIZE;
         set_bkg_palette(0, 4, (const palette_color_t *)area.data);
         fill_block = area.data[AREA_FILL_BLOCK];
     }
@@ -229,11 +232,15 @@ static uint8_t take_door(uint16_t x, uint16_t y) {
 
 static void step(uint8_t direction) {
     uint16_t x = player_x + step_x[direction], y = player_y + step_y[direction];
-    uint8_t i;
+    uint8_t i, touched;
     facing = direction;
-    if (take_door(x, y) || actor_at(x, y, ACTOR_SOLID)
-        || world_blocked(direction, player_x, player_y))
+    if (take_door(x, y)) return;
+    touched = actor_at(x, y, ACTOR_TALKS);
+    if (actor_at(x, y, ACTOR_SOLID) || world_blocked(direction, player_x, player_y)) {
+        // Triggers inside walls work too.
+        if (touched) script_run(touched, EVENT_TOUCH, facing);
         return;
+    }
     player_x = x;
     player_y = y;
     enter_sector(0);
@@ -244,13 +251,42 @@ static void step(uint8_t direction) {
         if (i == 8) walk_frame ^= 1;
         present();
     }
+    if (touched) script_run(touched, EVENT_TOUCH, facing);
 }
 
+void actors_redraw(void) {
+    actors_draw(pixel_x, pixel_y, frames + ((uint8_t)(facing << 1 | walk_frame) << 4));
+    vsync();
+}
+
+void world_warp(uint16_t x, uint16_t y, uint8_t direction) {
+    player_x = x;
+    player_y = y;
+    facing = direction;
+    show();
+}
+
+// The source game has separate commands for talking and checking. Here one
+// button talks, and checks if there was no answer.
 static void talk(void) {
-    uint8_t actor = actor_at(player_x + step_x[facing], player_y + step_y[facing], ACTOR_TALKS);
-    // Interaction scripts do not run yet, so people only turn to the player.
-    if (actor) actor_face(actor, facing ^ 2);
-    else dialogue_show(MESSAGE_NOBODY_THERE);
+    uint8_t number = actor_at(player_x + step_x[facing], player_y + step_y[facing],
+                              ACTOR_TALKS | ACTOR_GIFT);
+    actor_t *actor;
+    if (number) {
+        actor = actor_get(number);
+        if (actor->r.flags & ACTOR_GIFT) {
+            script_open_gift(number);
+            return;
+        }
+        if (actor->r.flags & ACTOR_TURNS) {
+            actor->r.facing = facing ^ 2;
+            actors_redraw();
+        }
+        if (script_run(number, EVENT_TALK, facing)) return;
+        if (script_run(number, EVENT_CHECK, facing)) return;
+    }
+    dialogue_show(MESSAGE_NOBODY_THERE);
+    dialogue_close();
 }
 
 void world_init(void) {

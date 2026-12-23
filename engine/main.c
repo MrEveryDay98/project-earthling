@@ -4,6 +4,7 @@
 
 #include "pack.h"
 #include "screens.h"
+#include "script.h"
 
 void draw_text(uint8_t x, uint8_t y, const char *text) {
     for (; *text; text++, x++) {
@@ -34,6 +35,7 @@ void main(void) {
     if (!pack_valid()) fatal("NO ASSET PACK");
     set_bkg_palette(TEXT_PALETTE, 1, text_palette);
     dialogue_init();
+    script_init();
     world_init();
     while (1) {
         world_run();

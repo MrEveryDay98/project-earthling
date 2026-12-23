@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "pack.h"
+#include "script.h"
 
 #define MAX_ACTORS 40
 #define MAX_CHUNKS 4
@@ -13,31 +14,16 @@
 
 enum { STILL, WANDER, WANDER_OFTEN, TURN }; // others are drawn standing still
 
-typedef struct {
-    uint16_t x, y; // metatiles; the destination while walking
-    uint8_t facing;
-    uint8_t movement;
-    uint8_t flags;
-    uint8_t sprites;
-    uint8_t chunk;
-    uint16_t frames;
-} record_t;
-
-typedef struct {
-    record_t r;
-    int8_t offset_x, offset_y; // pixels still to walk
-    uint8_t walk_frame;
-} actor_t;
-
 static actor_t actors[MAX_ACTORS];
 static asset_t chunks[MAX_CHUNKS];
+uint8_t actors_script_chunk;
 static uint8_t count;
 static uint8_t timer;
 static uint8_t used; // hardware sprites filled so far
 
 void actors_load(uint8_t list, uint8_t display_on) {
     asset_t asset;
-    const record_t *record;
+    const actor_record_t *record;
     actor_t *actor;
     uint8_t bank[2];
     uint8_t i;
@@ -49,14 +35,19 @@ void actors_load(uint8_t list, uint8_t display_on) {
     pack_map(&asset);
     bank[0] = asset.data[1];
     bank[1] = asset.data[2];
-    record = (const record_t *)(asset.data + 3);
+    actors_script_chunk = asset.data[3];
+    record = (const actor_record_t *)(asset.data + 4);
     actor = actors;
     for (i = asset.data[0]; i; i--, record++, actor++) {
-        memcpy(&actor->r, record, sizeof(record_t));
+        memcpy(&actor->r, record, sizeof(actor_record_t));
+        actor->home_x = record->x;
+        actor->home_y = record->y;
+        actor->home_facing = record->facing;
         actor->offset_x = actor->offset_y = 0;
-        actor->walk_frame = 0;
+        actor->walk_frame = actor->hidden = 0;
     }
     count = asset.data[0];
+    actors_refresh();
     for (i = 0; i != 2; i++) { // sprite tiles 0-127 and 128-255 of VRAM bank 1
         if (!bank[i]) continue;
         if (display_on) vsync();
@@ -68,20 +59,42 @@ void actors_load(uint8_t list, uint8_t display_on) {
 }
 
 uint8_t actor_at(uint16_t x, uint16_t y, uint8_t flag) {
-    const actor_t *actor = actors;
+    const actor_t *actor = &actors[count];
     uint8_t i;
-    for (i = 1; i <= count; i++, actor++)
-        if (actor->r.x == x && actor->r.y == y && (actor->r.flags & flag)) return i;
+    // Where several share a place, only the last one counts.
+    for (i = count; i; i--) {
+        actor--;
+        if (actor->r.x == x && actor->r.y == y && !actor->hidden)
+            return actor->r.flags & flag ? i : 0;
+    }
     return 0;
 }
 
-void actor_face(uint8_t number, uint8_t direction) {
-    actors[number - 1].r.facing = direction;
+uint8_t actor_in_slot(uint8_t slot) {
+    uint8_t i;
+    for (i = 0; i != count; i++)
+        if (actors[i].r.slot == slot) return i + 1;
+    return 0;
+}
+
+actor_t *actor_get(uint8_t number) {
+    return &actors[number - 1];
+}
+
+void actors_refresh(void) {
+    actor_t *actor = actors;
+    uint8_t i;
+    for (i = count; i; i--, actor++) {
+        if (actor->r.flags & ACTOR_GIFT) actor->walk_frame = gift_flag(actor->r.script) != 0;
+        else if (actor->r.flags & ACTOR_HIDE_IF_SET) actor->hidden = event_flag(actor->r.flag) != 0;
+        else if (actor->r.flags & ACTOR_HIDE_IF_CLEAR) actor->hidden = !event_flag(actor->r.flag);
+    }
 }
 
 static void think(actor_t *actor, uint16_t player_x, uint16_t player_y) {
     uint8_t direction, chance = rand();
     uint16_t x, y;
+    if (actor->hidden) return;
     switch (actor->r.movement) {
         case WANDER: if (chance & 7) return; break;
         case WANDER_OFTEN:
@@ -138,7 +151,7 @@ static void draw_side(uint16_t left, uint16_t top, uint16_t camera_y, uint8_t fr
     uint16_t x, y;
     uint8_t i;
     for (i = count; i; i--, actor++) {
-        if (!actor->r.sprites) continue;
+        if (!actor->r.sprites || actor->hidden) continue;
         x = (actor->r.x << 4) + actor->offset_x - left;
         if (x >= DEVICE_SCREEN_PX_WIDTH + 32) continue;
         y = (actor->r.y << 4) + actor->offset_y;

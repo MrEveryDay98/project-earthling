@@ -1,13 +1,24 @@
 """Builds a synthetic ROM with original content in the source game's layout."""
 import struct
 
-from earthling import objects, text, world
+from earthling import items, objects, text, world
 from earthling.ines import NesRom
 
 START = (100, 200)
 STATUE = (98, 200)  # stands still
 WANDERER = (100, 197)
 GHOST = (99, 201)  # hidden until its flag is set
+GHOST_FLAG = 9
+GIFT = (100, 201)
+GIFT_ITEM, GIFT_FLAG = 3, 0x105
+ITEM_NAME = "Rope"
+TRIGGER = (101, 204)  # invisible, inside a wall; speaks when walked into
+# Talking to the statue: a question; yes reveals the ghost and states a number.
+STATUE_SCRIPT = bytes((
+    0x0A, 26, 0x08, 5, 0, 0x09, 22,              # record offsets 6-12
+    0x10, GHOST_FLAG, 0x1D, 250, 0, 0x08, 7, 0,  # 13-20
+    0x00, 0x08, 8, 0, 0x00,                      # 21-25; "no" jumps to 22
+    0x0B, 31, 0x08, 8, 0, 0x00))                 # 26-31
 LIST_CHR = 0x62
 DOOR = (103, 200, 300, 400)  # x, y, to_x, to_y
 AREA_A, AREA_B = 1, 2
@@ -23,6 +34,14 @@ MESSAGES = {
           BULLET + "Page two.", (text.LINE,), (text.END,)],
     5: [BULLET + "Hi ", (text.STRING, 0x7478), "!", (text.LINE,), (text.END,)],
     6: [(text.MOVE, 3, 4), "Credits", (text.LINE,), (text.END,)],
+    7: [BULLET + "I count ", (text.NUMBER, 0x2A, 2, 0), ".", (text.LINE,), (text.END,)],
+    8: [BULLET + "Oh well.", (text.LINE,), (text.END,)],
+    823: ["  Yes      No", (text.END,)],
+    921: [BULLET + "A box!", (text.LINE,), (text.END,)],
+    922: [BULLET + "It has", (text.LINE,), " ", (text.STRING, 0x6D04), ".",
+          (text.LINE,), (text.END,)],
+    923: [BULLET + "Taken.", (text.LINE,), (text.END,)],
+    929: [BULLET + "Nothing left.", (text.LINE,), (text.END,)],
 }
 _CODES = {text.END: 0, text.LINE: 1, text.STOP: 2, text.PAUSE: 3, text.JUMP: 4,
           text.MOVE: 0x20, text.STRING: 0x21, text.REPEAT: 0x22, text.NUMBER: 0x23}
@@ -41,6 +60,8 @@ def put_messages(prg, chr_):
                 out.append(_CODES[token[0]])
                 if token[0] == text.STRING:
                     out += struct.pack("<H", token[1])
+                elif token[0] == text.NUMBER:
+                    out += struct.pack("<H2B", *token[1:])
                 else:
                     out += bytes(token[1:])
         if out:
@@ -100,16 +121,31 @@ def build():
             struct.pack_into("<H", prg, at + i * 2, 0x8000 + count * 2)
     at = 0x10 * 0x2000  # ...except number 7, with one door and one non-door
     struct.pack_into("<H", prg, at + 14, 0x8100)
-    struct.pack_into("<5H", prg, at + 0x100, 0x8110, 0x8120, 0x8130, 0x8140, 0)
+    struct.pack_into("<7H", prg, at + 0x100, 0x8110, 0x8140, 0x8180, 0x81C0, 0x8200,
+                     0x8240, 0)
     x, y, to_x, to_y = DOOR
     struct.pack_into("<4H", prg, at + 0x110, x << 6 | 1, y << 6 | 2, to_x << 6, to_y << 6 | 4)
-    for i, (kind, (x, y)) in enumerate(
-            ((0x10, STATUE), (0x12, WANDERER), (0x14, GHOST))):
-        struct.pack_into("<3HBB", prg, at + 0x120 + i * 16, x << 6 | kind,
-                         y << 6 | 4, 0x8000, objects.HIDE_IF_CLEAR, 9)
-        # Four sprites; solid, talks, script at offset 6.
+    gift = bytes((GIFT_ITEM | GIFT_FLAG >> 8 << 7, GIFT_FLAG & 255))
+    for i, (kind, (x, y), rest) in enumerate((
+            (0x10, STATUE, STATUE_SCRIPT), (0x12, WANDERER, bytes(1)),
+            (0x14, GHOST, bytes((objects.HIDE_IF_CLEAR, GHOST_FLAG, 0))),
+            (objects.GIFT, GIFT, gift))):
+        picture = 0x8040 if kind == objects.GIFT else 0x8000
+        record = struct.pack("<3H", x << 6 | kind, y << 6 | 4, picture) + rest
+        prg[at + 0x140 + i * 64:at + 0x140 + i * 64 + len(record)] = record
+        # Four sprites; solid, talks (not the gift box), script at offset 6.
         prg[objects.TYPE_ATTRIBUTES + kind * 4 + 2] = 4
-        prg[objects.TYPE_ATTRIBUTES + kind * 4 + 3] = 0xC6
+        prg[objects.TYPE_ATTRIBUTES + kind * 4 + 3] = (
+            0x88 if kind == objects.GIFT else 0xC6)
+    x, y = TRIGGER
+    struct.pack_into("<2H6B", prg, at + 0x240, x << 6 | 0x1B, y << 6,
+                     0x35, 9, 0x08, 8, 0, 0)
+    prg[objects.TYPE_ATTRIBUTES + 0x1B * 4 + 3] = 0x44  # talks, script at offset 4
+    for i in range(items.COUNT):
+        struct.pack_into("<H", prg, items.ITEMS + i * 8, 0x8000)
+    struct.pack_into("<HBxHH", prg, items.ITEMS + GIFT_ITEM * 8, 0x8001, 0x3F, 0, 120)
+    name = bytes(map(text.tile, ITEM_NAME))
+    prg[1:2 + len(name)] = name + b"\0"
     for facing in range(8):
         prg[objects.FACING_FRAMES + facing * 8] = facing // 2 * 8
     prg[objects.LIST_CHR + 7] = LIST_CHR
@@ -119,6 +155,9 @@ def build():
     prg[world.NEW_GAME_STATE + 9] = WALL
     for frame in range(8):
         struct.pack_into("<HBB", prg, world.SPRITES + frame * 4, 0x8100, 0, 0x1D)
+    for opened in range(2):  # the gift box
+        struct.pack_into("<HBB", prg, world.SPRITES + 0x40 + opened * 4,
+                         0x8100, opened * 8, 0x1D)
     prg[world.SPRITES + 0x100:world.SPRITES + 0x110] = bytes(
         (0x10, 0x20, 0x10, 4, 0x18, 0x20, 0x10, 5, 0x10, 0x28, 0x12, 6, 0x18, 0x28, 0x50, 7))
     prg[world.SPRITE_PALETTES:world.SPRITE_PALETTES + 16] = bytes((15, 0x30, 0x16, 0x12) * 4)

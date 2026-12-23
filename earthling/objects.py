@@ -56,6 +56,7 @@ class Object(NamedTuple):
     chr_bank: int  # 1 KiB CHR bank for tiles 128-255; 0 = none needed
     script: int  # PRG offset of the first instruction, 0 = no script
     base: int  # PRG offset of the record; script jumps are relative to it
+    slot: int  # index in the full list, doors included; scripts refer to it
 
     def visible(self, flags=()):
         """Whether it exists, given the numbers of the event flags now set."""
@@ -64,7 +65,7 @@ class Object(NamedTuple):
         return (self.hide_flag in flags) == (self.hide_op == HIDE_IF_CLEAR)
 
 
-def _decode(prg, base, list_index):
+def _decode(prg, base, list_index, slot):
     x, y = struct.unpack_from("<2H", prg, base)
     kind = x & 63
     sprites, attributes = prg[TYPE_ATTRIBUTES + kind * 4 + 2:][:2]
@@ -82,7 +83,7 @@ def _decode(prg, base, list_index):
         sprites=sprites,
         frames=SPRITES + u16(prg, base + 4) - 0x8000 if sprites else 0,
         chr_bank=TYPE_CHR.get(kind, prg[LIST_CHR + list_index]) if sprites else 0,
-        script=script, base=base)
+        script=script, base=base, slot=slot)
 
 
 def objects(world):
@@ -92,12 +93,13 @@ def objects(world):
         start = bank * BANK
         for i in range((u16(prg, start) - 0x8000) // 2):
             at = start + u16(prg, start + i * 2) - 0x8000
-            found = []
+            found, slot = [], 0
             while pointer := u16(prg, at):
                 base = start + pointer - 0x8000
                 if prg[base] & 63 not in DOOR_TYPES:
-                    found.append(_decode(prg, base, len(result)))
+                    found.append(_decode(prg, base, len(result), slot))
                 at += 2
+                slot += 1
             result.append(found)
     return result
 

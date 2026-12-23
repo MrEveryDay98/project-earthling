@@ -56,7 +56,8 @@ attributes. **[run]** for sprite count and the solid and talk bits.
 | 6 | answers talk, check and contact through its script **[run]** |
 | 7 | solid **[run]** |
 
-A solid object blocks the player; the player can walk onto any other **[run]**.
+Where present objects share a position, only the one last in the list counts
+**[run]**. A solid object blocks the player; the player can walk onto any other **[run]**.
 Wanderers are stopped by every object, solid or not **[code]**.
 
 | Type | Drawn | Solid | Handler |
@@ -177,8 +178,8 @@ instruction chose.
 | 1F | 1 | show cash |
 | 20, 21 T | 2 | choose an item from the bag, from storage; T on cancel |
 | 22 item x4 T | 6 | shop menu; T on cancel |
-| 23, 24 item T | 3 | is the item in the selected bag, in storage |
-| 25 item | 2 | select an item |
+| 23, 24 item T | 3 | is the item in the selected bag, in storage; selects it |
+| 25 item | 2 | select an item, and its price as the number **[run]** |
 | 26 item T | 3 | is it the selected item |
 | 27 item T | 3 | does anyone in the party carry it; selects the carrier |
 | 28, 29 T | 2 | add, take the number from cash; T on overflow, shortage |
@@ -227,6 +228,26 @@ Pairs of `command, ticks`, ended by a byte below 0x10: 0 restores the object's
 normal behaviour, other values leave it standing. Command bits: 0-2 direction,
 3 keep the facing, 5 visible (clear = not drawn), 7 stay in place. **[code]**
 Bit 6 affects the player's following movement **[?]**.
+
+### In the port
+
+`engine/script.c` runs this bytecode as it is. A script ends at the first opcode
+it does not support: 0F, 18, 1C, 20-22, 24, 2A-2C, 2F, 30, 39, 3B, 3C, 3E,
+41-44, 46-4E, 56, 57, 59, 5F, 62-64 and 66-6B. These differ from the source:
+
+- 50, 52, 54, 60: everybody is at full strength, healthy and at level 1.
+- 1F, 51, 53, 55, 61: no visible effect. 5A-5D: silent. 17: ignored.
+- 0C, 0D: never raised, as there is no menu to use PSI or items from.
+- 09, 37: B counts as "no" and "cancel".
+
+One button both talks and checks: the check event follows if talking brought up
+no text.
+
+### Items
+
+128 entries of 8 bytes at PRG 0x1800, decoded by `items.py`: u16 name address
+(PRG bank 0 at 0x8000, ended by 0, at most 11 characters), flags, three bytes
+used in battle and by the item's effect, u16 price. Only the name is used so far.
 
 ## Coverage
 

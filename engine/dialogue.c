@@ -6,6 +6,7 @@
 #include "actors.h"
 #include "pack.h"
 #include "screens.h"
+#include "script.h"
 
 #define COLUMNS 18
 #define ROWS 4
@@ -20,6 +21,8 @@
 #define CHAR_SPACE 0xA0
 #define CHAR_ZERO 0xB0
 #define CHAR(letter) ((letter) | 0x80)
+#define CHAR_CURSOR 0xFF
+#define SECOND_OPTION 9 // column of its cursor, in every pair of options
 #define BORDER_TOP_LEFT 0xDB
 #define BORDER_TOP 0xDC
 #define BORDER_TOP_RIGHT 0xDD
@@ -31,12 +34,18 @@
 
 #define KEYS (J_A | J_B)
 
+// Where the source game keeps the values that messages include.
+#define INSERT_ITEM 0x6D04
+#define INSERT_NUMBER 0x002A
+
 static const palette_color_t palette[4] = {
     RGB(0, 0, 0), RGB(16, 16, 16), RGB(31, 31, 31), RGB(31, 31, 31)};
 
 static uint8_t lines[ROWS][COLUMNS]; // what is on screen, for scrolling
 static uint8_t column, row;
 static uint8_t unread; // lines started since the last button press
+static uint8_t is_open;
+static uint8_t is_read; // no need to wait for a button before moving on
 
 static void wait_for_button(void) {
     while (joypad() & KEYS) vsync();
@@ -77,12 +86,21 @@ static void put(uint8_t character) {
     vsync();
 }
 
-// Party names and amounts do not exist yet, so inserts show a stand-in.
+// Party names do not exist yet, so inserts show a stand-in.
 static void put_name(void) {
     put(CHAR('N'));
     put(CHAR('a'));
     put(CHAR('m'));
     put(CHAR('e'));
+}
+
+static void put_number(uint16_t value) {
+    uint8_t digits[5], n = 0;
+    do {
+        digits[n++] = CHAR_ZERO + (uint8_t)(value % 10);
+        value /= 10;
+    } while (value);
+    while (n) put(digits[--n]);
 }
 
 static void draw_frame(void) {
@@ -111,10 +129,24 @@ void dialogue_init(void) {
     }
 }
 
-void dialogue_show(uint16_t message) {
+static void open(void) {
+    if (is_open) return;
+    draw_frame();
+    move_win(DEVICE_WINDOW_PX_OFFSET_X, DEVICE_SCREEN_PX_HEIGHT - (ROWS + 2) * 8);
+    actors_hide_below(DEVICE_SCREEN_PX_HEIGHT - (ROWS + 2) * 8);
+    vsync(); // sprite changes and window appear together
+    SHOW_WIN;
+    column = row = 0;
+    unread = is_open = 1;
+    is_read = 1;
+}
+
+static void print(uint16_t message) {
     asset_t index, script;
     const uint8_t *text;
+    const uint8_t *name;
     uint8_t chunk;
+    uint16_t insert;
 
     if (!pack_find(ASSET_TEXT_INDEX, 0, &index)) return;
     pack_map(&index);
@@ -125,24 +157,78 @@ void dialogue_show(uint16_t message) {
     pack_map(&script);
     text = script.data + message;
 
-    draw_frame();
-    move_win(DEVICE_WINDOW_PX_OFFSET_X, DEVICE_SCREEN_PX_HEIGHT - (ROWS + 2) * 8);
-    actors_hide_below(DEVICE_SCREEN_PX_HEIGHT - (ROWS + 2) * 8);
-    vsync(); // sprite changes and window appear together
-    SHOW_WIN;
-    column = row = 0;
-    unread = 1;
     while (*text != CODE_END) {
         switch (*text) {
             case CODE_LINE: new_line(); break;
             case CODE_PAUSE: wait_for_button(); unread = 1; break;
-            case CODE_STRING: put_name(); text += 2; break;
-            case CODE_NUMBER: put(CHAR_ZERO); text += 4; break;
+            case CODE_STRING:
+                insert = text[1] | ((uint16_t)text[2] << 8);
+                text += 2;
+                if (insert == INSERT_ITEM && (name = script_item_name()) != 0) {
+                    while (*name) put(*name++);
+                    pack_map(&script);
+                } else {
+                    put_name();
+                }
+                break;
+            case CODE_NUMBER:
+                insert = text[1] | ((uint16_t)text[2] << 8);
+                text += 4;
+                put_number(insert == INSERT_NUMBER ? script_number : 0);
+                break;
             default: put(*text);
         }
         text++;
     }
-    wait_for_button();
+}
+
+// Starts a line of its own for whatever comes next.
+static void begin(uint8_t wait) {
+    if (!is_open) {
+        open();
+        return;
+    }
+    if (wait && !is_read) wait_for_button();
+    if (column) new_line();
+}
+
+void dialogue_show(uint16_t message) {
+    begin(1);
+    is_read = 0;
+    print(message);
+}
+
+uint8_t dialogue_choose(uint16_t options) {
+    uint8_t keys, previous, second = 0;
+    begin(0);
+    print(options);
+    previous = 0xFF;
+    while (1) {
+        set_win_tile_xy(1, row + 1, second ? CHAR_SPACE : CHAR_CURSOR);
+        set_win_tile_xy(1 + SECOND_OPTION, row + 1, second ? CHAR_CURSOR : CHAR_SPACE);
+        vsync();
+        keys = joypad();
+        previous = keys & ~previous; // newly pressed
+        if (previous & J_LEFT) second = 0;
+        if (previous & J_RIGHT) second = 1;
+        if (previous & KEYS) break;
+        previous = keys;
+    }
+    lines[row][second ? SECOND_OPTION : 0] = CHAR_CURSOR;
+    while (joypad() & KEYS) vsync();
+    unread = 0;
+    is_read = 1;
+    return previous & J_B ? 2 : second;
+}
+
+uint8_t dialogue_is_open(void) {
+    return is_open;
+}
+
+void dialogue_close(void) {
+    if (!is_open) return;
+    if (!is_read) wait_for_button();
     while (joypad() & KEYS) vsync();
     HIDE_WIN;
+    is_open = 0;
 }

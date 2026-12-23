@@ -38,28 +38,36 @@ Other commands: `inspect ROM` describes a dump and prints its hash;
 | Button | Action |
 |---|---|
 | D-pad | Walk |
-| A | Talk; dismiss a message (hold B to print faster) |
+| A | Talk, check or open; confirm a choice; dismiss a message |
+| B | Answer no; hold to print messages faster |
+| Left/Right | Pick an answer |
 | Select | Toggle the debug tile viewer (Left/Right: page, A: palette) |
 
 ## Status
 
 Working: tiles, colours, the whole world map, area palettes, collision, doors,
-the walking player, people and objects (standing, wandering, blocking) and the
-dialogue window. The script is re-wrapped from 22 to 18 columns at build time.
+the walking player, people and objects (standing, wandering, blocking), talking
+to them, gift boxes and the dialogue window. The script is re-wrapped from 22 to
+18 columns at build time.
 
-Decoded but not in the engine yet: music, and the scripts that run when you talk
-to or check something. For now people turn to you but say nothing, and gift
-boxes stay shut.
+Conversations run the source game's own scripts, including yes/no questions,
+story flags (people appear and disappear with them), items and money. A script
+stops early when it reaches something the engine cannot do yet: shops and other
+menus, choosing a character or an amount, battles, characters walking in
+cutscenes, party members joining, vehicles, storage, the bank and saving.
 
-Not working yet: trembling objects, names and amounts inside messages, the
-credits, menus, battles, sound effects, saving, and anything that depends on
-story flags. Map pieces and people that change with the story stay in their
-new-game state, and doors the story locks are always open.
+Decoded but not in the engine yet: music.
+
+Not working yet: trembling objects, character names in messages, the credits,
+the command menu, battles, sound effects and saving. Map pieces that change with
+the story stay in their new-game state, and doors the story locks are always
+open.
 
 ## Layout
 
 - `earthling/`: the converter. `world.py`, `objects.py`, `text.py` and `music.py`
-  decode the ROM, `actors.py` prepares map objects,
+  decode the ROM, `items.py` and `actors.py` prepare the item
+  table and map objects,
   `dialogue.py` re-wraps the script, `convert.py` lists the assets, `pack.py`
   links them behind the engine.
 - `engine/`: the GBDK engine. All code stays in bank 0; assets start at bank 4.

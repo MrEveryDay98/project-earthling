@@ -4,6 +4,7 @@ Set EARTHLING_ROM to your own dump to walk the real world as well.
 """
 import os
 import random
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -45,7 +46,7 @@ class Model:
 
     def cell(self, x, y):
         area = self.sector[0]
-        block = self.a[pack.AREA, area][32]
+        block = self.a[pack.AREA, 0][area * 33 + 32]
         sector = self.sector_at(x, y)
         if sector and sector[0] == area:
             block = self.a[pack.REGION, y >> 7][(y >> 2 & 31) * 256 + (x >> 2)]
@@ -84,11 +85,12 @@ class Model:
 
 
 class Machine:
-    def __init__(self, rom, folder, actors=False):
+    def __init__(self, rom, folder, actors=False, start=None):
         engine = cli.compile_engine(LCC, Path(folder) / "engine")
         path = Path(folder) / "test.gbc"
         path.write_bytes(pack.link(engine, pack.build(
-            a for a in convert.assets(rom) if actors or a[0] != pack.ACTORS)))
+            (*a[:2], struct.pack("<2H", *start)) if start and a[0] == pack.START else a
+            for a in convert.assets(rom) if actors or a[0] != pack.ACTORS)))
         self.gb = PyBoy(str(path), window="null", cgb=True, sound_emulated=False)
         self.gb.set_emulation_speed(0)
         self.model = Model(rom)
@@ -165,9 +167,6 @@ class EngineTest(unittest.TestCase):
             gb.button("left", 4)
             gb.tick(40, False)
         self.assertEqual(gb.memory[0xFF43], (99 * 16 - 80) & 255)
-        gb.button("a", 4)  # someone is there, so no "nobody there" reply
-        gb.tick(60, False)
-        self.assertFalse(gb.memory[0xFF40] & 0x20)
         self.assertIn((middle[0] - 16, middle[1]), self.sprites(gb))
 
         seen = set()
@@ -180,6 +179,48 @@ class EngineTest(unittest.TestCase):
         for x, y in seen:  # ...but not through the fence
             self.assertIn((x - 72) / 16 + 99, Span(96, 103))
             self.assertIn((y - 64) / 16 + 200, Span(196, 203))
+
+    def answer(self, gb, *keys):
+        """Presses keys in turn, then returns the window's text or None."""
+        for key in keys:
+            gb.button(key, 4)
+            gb.tick(120, False)
+        return self.window(gb) if gb.memory[0xFF40] & 0x20 else None
+
+    def test_scripts(self):
+        gb = self.start(fixture.build(), actors=True).gb
+        shut = self.tiles(gb)
+        self.assertEqual(self.answer(gb, "a"), ["A box!", "", "", ""])
+        self.assertNotEqual(self.tiles(gb), shut)
+        self.assertEqual(self.answer(gb, "a"), ["A box!", "It has", "Rope.", ""])
+        self.assertEqual(self.answer(gb, "a"), ["A box!", "It has", "Rope.", "Taken."])
+        self.assertIsNone(self.answer(gb, "a"))
+        self.assertEqual(self.answer(gb, "a"), ["Nothing left.", "", "", ""])
+        self.assertIsNone(self.answer(gb, "a"))
+
+        self.assertIsNone(self.answer(gb, "left"))  # next to the statue
+        ghost = (72, 64 + 16)
+        page = self.answer(gb, "a")
+        self.assertEqual(page[0], "Hi Name!")
+        self.assertEqual(page[1][1:], "Yes      No")
+        for keys in (("right", "a"), ("b",)):  # B means no
+            self.assertEqual(self.answer(gb, *keys)[2], "Oh well.")
+            self.assertIsNone(self.answer(gb, "a"))
+            self.answer(gb, "a")
+        self.assertNotIn(ghost, self.sprites(gb))
+        self.assertEqual(self.answer(gb, "a")[2], "I count 250.")
+        self.assertIsNone(self.answer(gb, "a"))
+        self.assertIn(ghost, self.sprites(gb))
+
+    def test_trigger_inside_a_wall(self):
+        x, y = fixture.TRIGGER
+        gb = self.start(fixture.build(), actors=True, start=(x, y - 1)).gb
+        self.assertEqual(self.answer(gb, "down"), ["Oh well.", "", "", ""])
+        self.assertIsNone(self.answer(gb, "a"))
+
+    def tiles(self, gb):
+        return sorted(gb.memory[0xFE02 + i * 4] for i in range(40)
+                      if gb.memory[0xFE00 + i * 4])
 
     def window(self, gb):
         rows = [bytes(gb.memory[0, 0x9C00 + y * 32:0x9C00 + y * 32 + 20])

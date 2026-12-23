@@ -17,7 +17,9 @@ enum {
     ASSET_TEXT_INDEX,
     ASSET_TEXT,
     ASSET_ACTORS,
-    ASSET_FRAMES
+    ASSET_FRAMES,
+    ASSET_SCRIPTS,
+    ASSET_ITEMS
 };
 
 typedef struct {

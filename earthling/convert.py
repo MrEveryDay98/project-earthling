@@ -1,9 +1,12 @@
 """Turns a parsed ROM into the asset list consumed by the engine."""
 import struct
 
-from . import actors, dialogue, gfx, pack
+from . import actors, dialogue, gfx, items, pack
 from .text import Text
 from .world import REGIONS, TILESETS, World
+
+
+AREA_SIZE = 33  # engine/world.c
 
 
 def encode_doors(doors):
@@ -25,8 +28,10 @@ def assets(rom):
         yield pack.REGION, index, region
     for index in range(TILESETS):
         yield pack.TILESET, index, world.tileset(index)
-    for index in sorted(used):
-        yield pack.AREA, index, world.area(index)
+    # One table: the pack's directory is too small for an entry per area.
+    yield pack.AREA, 0, b"".join(
+        world.area(index) if index in used else bytes(AREA_SIZE)
+        for index in range(max(used) + 1))
     for index, doors in enumerate(world.doors()):
         if doors:
             yield pack.DOORS, index, encode_doors(doors)
@@ -37,6 +42,9 @@ def assets(rom):
         yield pack.ACTORS, number, records
     for number, chunk in enumerate(chunks):
         yield pack.FRAMES, number, chunk
+    for number, chunk in enumerate(actors.pack_scripts(world)):
+        yield pack.SCRIPTS, number, chunk
+    yield pack.ITEMS, 0, items.pack_items(rom.prg)
     index, chunks = dialogue.pack_script(Text(rom), pack.BANK)
     yield pack.TEXT_INDEX, 0, index
     for number, chunk in enumerate(chunks):

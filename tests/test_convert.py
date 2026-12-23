@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from earthling import actors, convert, dialogue, gfx, ines, pack, text, world
+from earthling import actors, convert, dialogue, gfx, ines, items, pack, text, world
 from tests import fixture
 
 
@@ -81,7 +81,7 @@ class DialogueTest(unittest.TestCase):
         script = text.Text(fixture.build())
         for number, tokens in fixture.MESSAGES.items():
             self.assertEqual(script.message(number), tokens)
-        self.assertEqual(script.message(7), [])
+        self.assertEqual(script.message(9), [])
 
     def test_keeps_breaks_that_fit(self):
         self.assertEqual(self.lines(" Short", (text.LINE,), " lines stay."),
@@ -114,12 +114,24 @@ class ActorsTest(unittest.TestCase):
     def test_records(self):
         lists, chunks = actors.pack_actors(world.World(fixture.build()), 0x4000)
         self.assertEqual(list(lists), [7])
-        self.assertEqual(lists[7][:3], bytes((2, fixture.LIST_CHR, 0)))  # no ghost
-        x, y, facing, movement, flags, sprites, chunk, at = struct.unpack_from(
-            "<2H5BH", lists[7], 3)
-        self.assertEqual((x, y, facing, movement, flags, sprites),
-                         fixture.STATUE + (2, 0, 3, 4))
-        self.assertEqual(len(chunks[chunk]), 8 * 4 * 4)  # frames are shared
+        self.assertEqual(lists[7][:4], bytes((5, fixture.LIST_CHR, 0, 0)))
+        statue, _, ghost, gift = [
+            struct.unpack_from("<2H5BH2BHB", lists[7], 4 + i * 16) for i in range(4)]
+        solid = actors.SOLID | actors.TALKS
+        # x, y, facing, movement, flags, sprites
+        self.assertEqual(statue[:6], fixture.STATUE + (2, 0, solid | actors.TURNS, 4))
+        self.assertEqual(statue[8:], (1, 0, 0x140, 6))  # slot 0 is a door
+        self.assertEqual(ghost[4], solid | actors.HIDE_IF_CLEAR)
+        self.assertEqual(ghost[8:10], (3, fixture.GHOST_FLAG))
+        self.assertEqual(gift[4], actors.SOLID | actors.GIFT)
+        self.assertEqual(gift[10:], (fixture.GIFT_FLAG, fixture.GIFT_ITEM))
+        self.assertEqual(statue[6:8], ghost[6:8])  # same frames, stored once
+
+    def test_items(self):
+        table = items.pack_items(fixture.build().prg)
+        record = table[fixture.GIFT_ITEM * items.RECORD:][:items.RECORD]
+        self.assertEqual("".join(map(text.char, record[:4])), fixture.ITEM_NAME)
+        self.assertEqual(record[4:], bytes(8) + bytes((0x3F, 0, 120, 0)))
 
 
 class PackTest(unittest.TestCase):
