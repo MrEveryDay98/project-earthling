@@ -1,7 +1,7 @@
 """Builds a synthetic ROM with original content in the source game's layout."""
 import struct
 
-from earthling import world
+from earthling import text, world
 from earthling.ines import NesRom
 
 START = (100, 200)
@@ -9,6 +9,41 @@ DOOR = (103, 200, 300, 400)  # x, y, to_x, to_y
 AREA_A, AREA_B = 1, 2
 CHR_A, CHR_B = 4, 5
 OPEN, WALL, BORROWED, FILL = 0, 1, 2, 3  # block numbers
+
+
+# Original test messages: id -> tokens.
+BULLET = text.char(0xC0)
+MESSAGES = {
+    901: [BULLET + "Testing the window", (text.LINE,), " with a long line here",
+          (text.LINE,), " and here.", (text.LINE,), (text.PAUSE,),
+          BULLET + "Page two.", (text.LINE,), (text.END,)],
+    5: [BULLET + "Hi ", (text.STRING, 0x7478), "!", (text.LINE,), (text.END,)],
+    6: [(text.MOVE, 3, 4), "Credits", (text.LINE,), (text.END,)],
+}
+_CODES = {text.END: 0, text.LINE: 1, text.STOP: 2, text.PAUSE: 3, text.JUMP: 4,
+          text.MOVE: 0x20, text.STRING: 0x21, text.REPEAT: 0x22, text.NUMBER: 0x23}
+
+
+def put_messages(prg, chr_):
+    for code, byte in _CODES.items():
+        prg[text.CONTROL + byte] = code
+    at = 0
+    for number in range(text.COUNT):
+        out = bytearray()
+        for token in MESSAGES.get(number, [(text.END,)] if number == 0 else []):
+            if isinstance(token, str):
+                out += bytes(map(text.tile, token))
+            else:
+                out.append(_CODES[token[0]])
+                if token[0] == text.STRING:
+                    out += struct.pack("<H", token[1])
+                else:
+                    out += bytes(token[1:])
+        if out:
+            prg[text.POINTERS + number * 3:text.POINTERS + number * 3 + 3] = (
+                at.to_bytes(3, "little"))
+            chr_[text.SCRIPT + at:text.SCRIPT + at + len(out)] = out
+            at += len(out)
 
 
 def build():
@@ -70,4 +105,5 @@ def build():
     prg[world.SPRITES + 0x100:world.SPRITES + 0x110] = bytes(
         (0x10, 0x20, 0x10, 4, 0x18, 0x20, 0x10, 5, 0x10, 0x28, 0x12, 6, 0x18, 0x28, 0x50, 7))
     prg[world.SPRITE_PALETTES:world.SPRITE_PALETTES + 16] = bytes((15, 0x30, 0x16, 0x12) * 4)
+    put_messages(prg, chr_)
     return NesRom(bytes(prg), bytes(chr_), 4, True)

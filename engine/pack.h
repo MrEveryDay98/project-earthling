@@ -13,7 +13,9 @@ enum {
     ASSET_AREA,
     ASSET_DOORS,
     ASSET_PLAYER,
-    ASSET_START
+    ASSET_START,
+    ASSET_TEXT_INDEX,
+    ASSET_TEXT
 };
 
 typedef struct {

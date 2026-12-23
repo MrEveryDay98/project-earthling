@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from earthling import convert, gfx, ines, pack, world
+from earthling import convert, dialogue, gfx, ines, pack, text, world
 from tests import fixture
 
 
@@ -69,6 +69,45 @@ class WorldTest(unittest.TestCase):
         self.assertEqual(doors[7], [fixture.DOOR + (2,)])
         self.assertEqual(sum(map(len, doors)), 1)
         self.assertEqual(self.world.start(), fixture.START)
+
+
+class DialogueTest(unittest.TestCase):
+    def lines(self, *tokens):
+        return [("*" if wait else "") + "".join(
+            a if isinstance(a, str) else "<>" for a in line)
+            for wait, line in dialogue.layout(tokens + ((text.LINE,), (text.END,)))]
+
+    def test_decodes_fixture(self):
+        script = text.Text(fixture.build())
+        for number, tokens in fixture.MESSAGES.items():
+            self.assertEqual(script.message(number), tokens)
+        self.assertEqual(script.message(7), [])
+
+    def test_keeps_breaks_that_fit(self):
+        self.assertEqual(self.lines(" Short", (text.LINE,), " lines stay."),
+                         ["Short", "lines stay."])
+
+    def test_wraps_paragraph_and_keeps_pages(self):
+        self.assertEqual(
+            self.lines(*fixture.MESSAGES[901][:-2]),
+            ["Testing the window", "with a long line", "here and here.", "*Page two."])
+
+    def test_leaves_room_for_the_longest_name(self):
+        name = (text.STRING, 0x7478)  # up to 7 characters
+        self.assertEqual(self.lines(" 0123456789 ", name), ["0123456789 <>"])
+        self.assertEqual(self.lines(" 0123456789A ", name), ["0123456789A", "<>"])
+
+    def test_rejoins_hyphenated_words_and_splits_endless_ones(self):
+        self.assertEqual(self.lines(" well-", (text.LINE,), " known to nearly everyone"),
+                         ["well-known to", "nearly everyone"])
+        self.assertEqual(self.lines(" " + "x" * 40), ["x" * 18, "x" * 18, "x" * 4])
+
+    def test_pack_index(self):
+        index, chunks = dialogue.pack_script(text.Text(fixture.build()), 0x4000)
+        self.assertEqual(index[6 * 3], 0xFF)  # positioned text is left out
+        at = index[5 * 3 + 1] | index[5 * 3 + 2] << 8
+        self.assertEqual(chunks[0][at:at + 8],
+                         bytes((0xC8, 0xE9, 0xA0, 0x21, 0x78, 0x74, 0xA1, 0)))
 
 
 class PackTest(unittest.TestCase):

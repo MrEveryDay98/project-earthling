@@ -62,6 +62,8 @@ static uint16_t player_x, player_y;
 static uint8_t facing, walk_frame;
 static uint16_t pixel_x, pixel_y;
 
+#define MESSAGE_NOBODY_THERE 901
+
 static const int8_t step_x[4] = {0, 1, 0, -1};
 static const int8_t step_y[4] = {-1, 0, 1, 0};
 
@@ -266,6 +268,11 @@ void world_run(void) {
     while (1) {
         keys = joypad();
         if (keys & ~previous & J_SELECT) return;
+        if (keys & ~previous & J_A) {
+            // No NPCs yet, so there is never anyone to talk to.
+            dialogue_show(MESSAGE_NOBODY_THERE);
+            keys = joypad();
+        }
         previous = keys;
         if (keys & J_DOWN) step(DOWN);
         else if (keys & J_UP) step(UP);

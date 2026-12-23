@@ -33,6 +33,7 @@ void main(void) {
     cpu_fast();
     if (!pack_valid()) fatal("NO ASSET PACK");
     set_bkg_palette(TEXT_PALETTE, 1, text_palette);
+    dialogue_init();
     world_init();
     while (1) {
         world_run();

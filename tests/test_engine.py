@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from earthling import __main__ as cli
-from earthling import convert, ines, pack, world
+from earthling import convert, ines, pack, text, world
 from tests import fixture
 
 try:
@@ -136,6 +136,31 @@ class EngineTest(unittest.TestCase):
         machine.gb.tick(60, False)
         machine.gb.button("select", 5)
         machine.gb.tick(90, False)
+        machine.check(self)
+
+    def window(self, gb):
+        rows = [bytes(gb.memory[0, 0x9C00 + y * 32:0x9C00 + y * 32 + 20])
+                for y in range(6)]
+        self.assertEqual({r[0] for r in rows[1:5]}, {0xDE})  # border intact
+        self.assertEqual({r[19] for r in rows[1:5]}, {0xDF})
+        return ["".join(map(text.char, r[1:19])).rstrip() for r in rows[1:5]]
+
+    def test_dialogue(self):
+        machine = self.start(fixture.build())
+        gb = machine.gb
+        gb.button("a", 4)
+        gb.tick(200, False)
+        page = ["Testing the window", "with a long line", "here and here.", ""]
+        self.assertTrue(gb.memory[0xFF40] & 0x20)
+        self.assertEqual(self.window(gb), page)  # waiting at the page break
+        machine.gb.button("a", 4)
+        gb.tick(100, False)
+        self.assertEqual(self.window(gb), page[:3] + ["Page two."])
+        gb.button("a", 4)
+        gb.tick(30, False)
+        self.assertFalse(gb.memory[0xFF40] & 0x20)
+        machine.check(self)
+        machine.press("down")
         machine.check(self)
 
     @unittest.skipUnless(os.environ.get("EARTHLING_ROM"), "EARTHLING_ROM not set")

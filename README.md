@@ -38,23 +38,27 @@ Other commands: `inspect ROM` describes a dump and prints its hash;
 | Button | Action |
 |---|---|
 | D-pad | Walk |
+| A | Talk; dismiss a message (hold B to print faster) |
 | Select | Toggle the debug tile viewer (Left/Right: page, A: palette) |
 
 ## Status
 
-Working: tiles, colours, the whole world map, area palettes, collision, doors
-and the walking player.
+Working: tiles, colours, the whole world map, area palettes, collision, doors,
+the walking player and the dialogue window. The script is re-wrapped from 22 to
+18 columns at build time.
 
-Not working yet: NPCs and objects, dialogue, menus, battles, music, saving, and
-anything that depends on story flags. Map pieces that change with the story stay
+Not working yet: NPCs and objects (so talking only ever gets the "nobody there"
+reply), names and amounts inside messages, the credits, menus, battles, music,
+saving, and anything that depends on story flags. Map pieces that change with the story stay
 in their new-game state, and doors the story locks are always open.
 
 ## Layout
 
-- `earthling/`: the converter. `world.py` decodes the ROM, `convert.py` lists
-  the assets, `pack.py` links them behind the engine.
+- `earthling/`: the converter. `world.py` and `text.py` decode the ROM,
+  `dialogue.py` re-wraps the script, `convert.py` lists the assets, `pack.py`
+  links them behind the engine.
 - `engine/`: the GBDK engine. All code stays in bank 0; assets start at bank 4.
-- `docs/rom-format.md`: the source ROM's data formats.
+- `docs/`: the source ROM's data formats.
 
 ## Tests
 
