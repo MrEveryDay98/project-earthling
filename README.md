@@ -67,7 +67,8 @@ items and PSI, automatic fighting, running away, experience, levels, found items
 defeat, and the scene before the final battle.
 
 People walk about in cutscenes and lead the player along, party members join, leave
-and walk behind the player, and the train, aeroplane, tank and boat work.
+and walk behind the player, and the train, aeroplane, tank and boat work. So do the
+concert and the scenes with melodies.
 
 START opens the command menu: goods, PSI and state. Every item and PSI has its
 effect outside battle, except for travelling by PSI. The town map is shown at its full

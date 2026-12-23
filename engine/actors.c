@@ -19,6 +19,7 @@ static asset_t chunks[MAX_CHUNKS];
 uint8_t actors_script_chunk;
 static uint8_t sprite_banks[2];
 uint16_t camera_x, camera_y;
+int8_t actors_sway_x, actors_sway_y;
 static uint8_t count = FIRST_ACTOR; // the party's places included
 static uint8_t timer;
 static uint8_t used; // hardware sprites filled so far
@@ -206,8 +207,8 @@ void actors_draw(void) {
     const actor_t *actor = actors + actors_front;
     uint16_t left, top, x, y;
     uint8_t i, near_x = PLAYER.r.x - VIEW, near_y = PLAYER.r.y - VIEW;
-    camera_x = (PLAYER.r.x << 4) + PLAYER.offset_x;
-    camera_y = (PLAYER.r.y << 4) + PLAYER.offset_y;
+    camera_x = (PLAYER.r.x << 4) + (int8_t)(PLAYER.offset_x - actors_sway_x);
+    camera_y = (PLAYER.r.y << 4) + (int8_t)(PLAYER.offset_y - actors_sway_y);
     left = camera_x - DEVICE_SCREEN_PX_WIDTH / 2;
     top = camera_y - DEVICE_SCREEN_PX_HEIGHT / 2;
     used = 0;

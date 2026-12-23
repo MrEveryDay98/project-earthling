@@ -123,7 +123,7 @@ class ActorsTest(unittest.TestCase):
     def test_records(self):
         lists, chunks = actors.pack_actors(world.World(fixture.build()), 0x4000)
         self.assertEqual(list(lists), [7])
-        self.assertEqual(lists[7][:4], bytes((21, fixture.LIST_CHR, 0x74, 0)))
+        self.assertEqual(lists[7][:4], bytes((23, fixture.LIST_CHR, 0x74, 0)))
         statue, _, ghost, gift = [
             struct.unpack_from("<2H5BH2BHB", lists[7], 4 + i * 16) for i in range(4)]
         solid = actors.SOLID | actors.TALKS
@@ -143,7 +143,7 @@ class ActorsTest(unittest.TestCase):
         chunks = [b"x" * 0x3F80]
         table = actors.pack_figures(world.World(fixture.build()), chunks, 0x4000)
         figures = [struct.unpack_from("<2BH", table, i) for i in range(0, len(table), 4)]
-        self.assertEqual(len(figures), 2 * objects.CHARACTER_COUNT + len(objects.VEHICLES))
+        self.assertEqual(len(figures), 2 * objects.CHARACTER_COUNT + len(objects.VEHICLES) + 1)
         self.assertEqual(figures[0], (0, 4, 0x3F80))
         self.assertEqual(figures[1], (1, 4, 0))  # the first chunk is full
         self.assertEqual(chunks[0][-128:-112], bytes((
@@ -157,7 +157,11 @@ class ActorsTest(unittest.TestCase):
         self.assertEqual(tiles[1], bytes(walking + i for i in range(10)))
         self.assertEqual(tiles[2], tiles[0])
         self.assertEqual(tiles[3], tiles[1][:6] + bytes((128, 129, 130, 131)))
-        self.assertEqual({f[1] for f in figures[14:]}, {objects.VEHICLE_SPRITES})
+        self.assertEqual({f[1] for f in figures[14:19]}, {objects.VEHICLE_SPRITES})
+        # Of opcode 6A: a spark, then what appears.
+        chunk, sprites, at = figures[19]
+        self.assertEqual((sprites, chunks[chunk][at + 2], chunks[chunk][at + 18]),
+                         (4, fixture.SPARK_TILE + 4 - 128, fixture.STONE_TILES + 4 - 128))
 
     def test_colors_are_distinct(self):
         # Those that the engine may have to darken: all but the blacks.

@@ -46,6 +46,11 @@ typedef struct {
 #define FIRST_ACTOR 4
 #define MAX_ACTORS (FIRST_ACTOR + 40)
 #define ROBOT_SPRITES 10 // the one large party member's
+typedef struct {
+    uint8_t chunk, sprites;
+    uint16_t frames;
+} figure_t; // ASSET_PLAYER 1
+
 extern actor_t actors[MAX_ACTORS];
 extern uint8_t actors_front; // the large member, who is in front of everybody, or 0
 #define PLAYER (actors[0])
@@ -60,6 +65,7 @@ void actors_update(void);
 // Centres the camera on the player and rebuilds all hardware sprites.
 void actors_draw(void);
 extern uint16_t camera_x, camera_y; // in pixels
+extern int8_t actors_sway_x, actors_sway_y; // the player's way from the centre
 // Loads 128 sprite tiles into half 0 or 1 of VRAM bank 1; safe in banked code.
 void actors_load_chr(uint8_t bank, uint8_t half);
 // Hides sprites that reach below a screen line, where the window will open.

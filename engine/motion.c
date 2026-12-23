@@ -53,11 +53,6 @@ typedef struct {
     uint8_t flags, movement; // the actor's own
 } path_t;
 
-typedef struct {
-    uint8_t chunk, sprites;
-    uint16_t frames;
-} figure_t; // ASSET_PLAYER 1
-
 #define MAX_PATHS 8
 
 uint8_t motion_busy, motion_resume, motion_in_line;

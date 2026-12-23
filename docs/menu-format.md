@@ -104,4 +104,5 @@ PSI for the field was compared the same way in 57 cases, without the travelling 
 only difference: the original skips a member that can't act, the port ignores the button.
 
 Of 40 cases of using items and PSI on the objects that react to them, 38 have the same
-messages, flags, bag and cash. The other two teach a melody, which the port can't yet.
+messages, flags, bag and cash. The other two teach a melody, which did not work yet then;
+one of them was compared later, with the same result.

@@ -16,6 +16,9 @@ void effect_appear(uint16_t from, const uint16_t *colours) BANKED;
 void effect_darken(void) BANKED; // the map, by a quarter each time
 void effect_flash(void) BANKED;
 void effect_shake(void) BANKED;
+void effect_melody(uint8_t frames) BANKED;
+void effect_sparks(uint8_t number) BANKED; // from an actor
+void effect_concert(void) BANKED; // the party sings and dances
 // For every tick: a short one, if the story wants any. Returns the keys pressed.
 uint8_t effect_quake(void) BANKED;
 

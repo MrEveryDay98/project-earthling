@@ -6,6 +6,7 @@ from earthling.ines import NesRom
 from tests import fights
 
 START = (100, 200)
+FIRST_SONG, DOOR_SONG = 3, 5
 STATUE = (98, 200)  # stands still
 WANDERER = (100, 197)
 GHOST = (99, 201)  # hidden until its flag is set
@@ -83,6 +84,14 @@ KEEPER, STORY_BLOCK = (243, 318), (244 >> 2, 316 >> 2)
 KEEPER_SCRIPT = bytes((0x0A, 26, 0x17, 0x1B, 0, 0x62, 27, 0x3D)) + struct.pack(
     "<2H", WARP_TO[0] << 6 | 5, WARP_TO[1] << 6 | 2) + bytes((
     0x4E, 0x63, 27, 0x2D, 27, 0x08, 7, 0, 0x00, 0x08, 8, 0, 0x00))
+# A concert, whose other picture has other tiles. The second place is invisible: it
+# throws sparks, says something, and plays a melody.
+SINGER, SINGER_TILES = (244, 313), (0xD0, 0xD8)
+SINGER_SCRIPT = bytes((0x0A, 11, 0x64, 0x5A, FIRST_SONG, 0x00))
+SPARKLER, SPARK_TILE, STONE_TILES = (244, 309), 0xE4, 0xE8
+MELODY, MELODY_FRAMES = 0x24, 64
+SPARKLER_SCRIPT = bytes((0x0A, 17, 0x6A, 0x08, 8, 0, 0x5A, MELODY, 0x04, MELODY_FRAMES,
+                         0x5A, FIRST_SONG, 0x00))
 # Sells a train ride: along a bend, then a straight stretch elsewhere.
 STATION, TICKET = (220, 300), 0x90
 STATION_SCRIPT = bytes((0x0A, 11, 0x25, TICKET, 0x4A, 0x00))
@@ -92,7 +101,6 @@ TANK_SCRIPT = bytes((0x0A, 10, 0x48, 2, 0x00))
 TRACK_BLOCKS, STAIRS_BLOCK = ((68, 75), (69, 75), (70, 75)), (77, 75)
 LIST_CHR = 0x62
 DOOR = (103, 200, 300, 400)  # x, y, to_x, to_y
-FIRST_SONG, DOOR_SONG = 3, 5
 AREA_A, AREA_B, AREA_C = 1, 2, 3
 INDOORS = (330, 400)  # in area C, where maps don't work
 CHR_A, CHR_B = 4, 5
@@ -412,7 +420,7 @@ def build():
             struct.pack_into("<H", prg, at + i * 2, 0x8000 + count * 2)
     at = 0x10 * 0x2000  # ...except number 7, with one door and one non-door
     struct.pack_into("<H", prg, at + 14, 0x8040)
-    struct.pack_into("<23H", prg, at + 0x40, 0x8120, *range(0x8140, 0x8680, 64), 0)
+    struct.pack_into("<25H", prg, at + 0x40, 0x8120, *range(0x8140, 0x8700, 64), 0)
     x, y, to_x, to_y = DOOR
     struct.pack_into("<4H", prg, at + 0x120, x << 6 | 1, y << 6 | 2, to_x << 6 | DOOR_SONG,
                      to_y << 6 | 4)
@@ -458,6 +466,12 @@ def build():
     x, y = KEEPER
     struct.pack_into("<3H", prg, at + 0x640, x << 6 | 0x10, y << 6 | 4, 0x8000)
     prg[at + 0x646:at + 0x646 + len(KEEPER_SCRIPT)] = KEEPER_SCRIPT
+    x, y = SINGER
+    struct.pack_into("<3H", prg, at + 0x680, x << 6 | 0x10, y << 6 | 4, 0x8600)
+    prg[at + 0x686:at + 0x686 + len(SINGER_SCRIPT)] = SINGER_SCRIPT
+    x, y = SPARKLER
+    struct.pack_into("<2H", prg, at + 0x6C0, x << 6 | 0x1B, y << 6)
+    prg[at + 0x6C4:at + 0x6C4 + len(SPARKLER_SCRIPT)] = SPARKLER_SCRIPT
     put_ride(prg)
     for i in range(items.COUNT):
         struct.pack_into("<H", prg, items.ITEMS + i * 8, 0x8000)
@@ -477,9 +491,14 @@ def build():
     prg[world.NEW_GAME_STATE + 0x1B] = WALL
     for frame in range(8):
         struct.pack_into("<HBB", prg, world.SPRITES + frame * 4, 0x8100, 0, 0x1D)
+        struct.pack_into("<HBB", prg, world.SPRITES + 0x600 + frame * 4, 0x8100,
+                         SINGER_TILES[frame & 1], 0x1D)
+        struct.pack_into("<HBB", prg, world.SPRITES + 0x620 + frame * 4, 0x8100, frame * 8, 0x1D)
     for opened in range(2):  # the gift box
         struct.pack_into("<HBB", prg, world.SPRITES + 0x40 + opened * 4,
                          0x8100, opened * 8, 0x1D)
+    for entry, tiles in zip(objects.SPARKS, (SPARK_TILE, STONE_TILES)):
+        struct.pack_into("<HBB", prg, world.SPRITES + entry - 0x8000, 0x8100, tiles, 0x1D)
     prg[world.SPRITES + 0x100:world.SPRITES + 0x110] = bytes(
         (0x10, 0x20, 0x10, 4, 0x18, 0x20, 0x10, 5, 0x10, 0x28, 0x12, 6, 0x18, 0x28, 0x50, 7))
     prg[world.SPRITE_PALETTES:world.SPRITE_PALETTES + 16] = bytes((15, 0x30, 0x16, 0x12) * 4)

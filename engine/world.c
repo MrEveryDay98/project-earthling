@@ -297,6 +297,13 @@ void world_return(void) {
     RESTORE_BANK;
 }
 
+void world_tiles(uint8_t bank) {
+    KEEP_BANK;
+    pack_load_chr_bank(bank ? bank : current.chr[0], 0x90);
+    pack_load_chr_bank(bank ? bank : current.chr[1], 0x94);
+    RESTORE_BANK;
+}
+
 void world_music(uint8_t song) {
     if (song) state.song = song;
     music_play(song);

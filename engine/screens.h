@@ -11,6 +11,7 @@ void screen_hide(uint16_t colour);
 void load_font(void); // for draw_text(); switches the display off for a while
 void draw_text(uint8_t x, uint8_t y, const char *text);
 void world_music(uint8_t song); // 0 = keep playing
+void world_tiles(uint8_t bank); // the map's, or one CHR bank for all of them
 void world_init(void); // puts the player where the state says
 // Both run until SELECT is pressed.
 void world_run(void);

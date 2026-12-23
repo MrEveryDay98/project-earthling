@@ -159,7 +159,7 @@ instruction chose.
 | 01 T | 2 | jump |
 | 02 ptr16 offset | 4 | call: run the script at that record and offset, same bank |
 | 03 | 1 | return |
-| 04 n | 2 | wait n frames; flashes the palette while some music plays |
+| 04 n | 2 | wait n frames; with stripes instead of the map while music 0x24-0x2B plays, see below **[run]** |
 | 05, 06 flag | 2 | presence condition; no effect when executed |
 | 08 text16 | 3 | show text |
 | 09 T | 2 | yes/no question; T on no |
@@ -223,11 +223,11 @@ instruction chose.
 | 65 T | 2 | T unless all eight bits at 0x761E are set |
 | 66 | 1 | ask for the player's own name, see [title-format.md](title-format.md) **[run]** |
 | 5F | 1 | characters 1 and 2 learn to teleport |
-| 64 | 1 | the party dances on a stage; music 0x23 |
+| 64 | 1 | the party dances on a stage, see below **[run]** |
 | 67 | 1 | darken the background: 0x10 less for each colour but number 14 |
 | 68 | 1 | show 0x34, 0x38 and 0x30 for a frame each, 20 times |
 | 69 | 1 | shake the picture sideways by 4 pixels, 16 times |
-| 6A | 1 | four sprites meet at the object, then the screen turns white |
+| 6A | 1 | sparks, then something appears, see below **[run]** |
 | 56, 6B | 1 | special scenes **[?]** |
 | 07, 0E, 5E | 1 | unused: the handler loops forever |
 
@@ -314,10 +314,30 @@ the journey ends there. There are no objects during the ride.
 
 After 3, 6 and 7 the party arrives behind each other, not on one place. **[run]**
 
+### Larger effects (04, 64, 6A)
+
+**[run]**
+
+- 04 with a melody: both CHR banks of the map become 0x44 + `c / 2 % 4`, where c is
+  the number of frames left. All tiles there are the same stripes, each time a line
+  lower. Colour 1 of all background palettes is entry `c / 8 % 8` of 21 22 23 24 25 24
+  23 22. Then the map is as before.
+- 64: silence for 60 frames, then music 0x23. The first three of the party turn one
+  step against the clock, 48 frames apart, and two steps the other way. Then they
+  hop: everybody on the map, not only the party, shows their second picture for 24
+  frames and their first for 24, and the party moves by a distance in the first two
+  frames. The table at PRG 0x3273E has four dances of four such distances; every
+  one is done twice. The script stops here if the ROM's checksums are wrong, which
+  takes about 54 frames to find out.
+- 6A: CHR bank 0x6A for the sprites. Four copies of picture 0x99F8 start at the object
+  and move apart by a pixel per frame, one to each corner, for 89 frames. Then all
+  colours are 0x30 for 2 frames, picture 0x99FC is on the object's place, and 60 frames
+  pass. The picture stays until the script ends.
+
 ### In the port
 
 `engine/script.c` runs this bytecode as it is. A script ends at the first opcode
-it does not support: 64, 6A and 6B. `engine/motion.c` moves the
+it does not support: 6B. `engine/motion.c` moves the
 party and everything on paths, and `engine/effects.c` has the palette effects.
 These differ from the source:
 
@@ -330,6 +350,10 @@ These differ from the source:
   The player's position stays on the ground below it.
 - Character 6's tiles for the other leg are in free places next to the first ones;
   `earthling/actors.py` puts both in CHR bank 0xFE, where the source has none.
+- 04 moves the picture instead of loading other tiles. With soft flashes the stripes
+  stand still, as every line would flicker otherwise, and 6A turns a little paler
+  instead of white.
+- 64 does not check the ROM, so it starts 54 frames earlier.
 - B does not make the player run.
 - A door cuts to black at once. The source fades out first, for 3-12 frames, and
   is then black for 21-28 frames; here it is 14-15.

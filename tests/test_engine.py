@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from earthling import __main__ as cli
-from earthling import convert, gfx, ines, pack, text, world
+from earthling import convert, gfx, ines, pack, party, text, world
 from tests import fights, fixture
 
 try:
@@ -871,6 +871,82 @@ class EngineTest(unittest.TestCase):
         gb.tick(60, False)
         self.assertEqual(bytes(gb.memory[1, 0x8800:0x9000]), tiles)
         self.assertIn(gb.memory[0xFE02], fixture.LARGE_TILES)
+
+    def test_concert(self):
+        rom = fixture.build()
+        prg = bytearray(rom.prg)  # the player gets 8 pictures of 8 tiles
+        struct.pack_into("<H", prg, party.CHARACTERS + 0x1E, 0x8620)
+        x, y = fixture.SINGER
+        gb = self.start(dataclasses.replace(rom, prg=bytes(prg)), actors=True, start=(x + 1, y)).gb
+        self.answer(gb, "left")
+        background = gb.memory[0xFF43], gb.memory[0xFF42]
+        gb.button("a", 4)
+        player = lambda s: s[0] < 120 and s[2] < 0x40 and not s[3] & 8  # not the one below
+        listener, log = lambda s: s[3] & 8, []
+        for frame in range(5700):
+            gb.tick(1, False)
+            oam = [gb.memory[0xFE00 + i * 4:0xFE04 + i * 4] for i in range(40)]
+            now = [next(s for s in oam if s[0] and of(s)) for of in (player, listener)]
+            if not log or now != log[-1][1]:
+                log.append((frame, now))
+        self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]), background)
+        (left, top), start = log[0][1][0][1::-1], log[0][0]
+        pictures = [(player[2] - 4) // 8 for _, (player, _) in log]
+        self.assertEqual(pictures[:3], [6, 4, 0])  # turns twice, then hops
+        self.assertEqual(pictures[-1], 6)
+        hops = log[3:-1]
+        rests = [now for _, now in hops if now[0][2] == 4]
+        self.assertEqual(len(rests), 102)
+        steps = {(b[0][1] - a[0][1], b[0][0] - a[0][0]) for a, b in zip(rests, rests[1:])}
+        self.assertEqual(steps, {(0, 0), (2, 0), (-2, 0), (2, -2), (2, 2), (-2, 2), (0, -2)})
+        self.assertEqual(rests[-1][0][:2], [top, left])
+        self.assertEqual(min(now[0][0] for now in rests), top - 16)
+        # The listeners use their other picture at the same time.
+        self.assertEqual({(now[0][2] == 4, now[1][2]) for _, now in hops},
+                         {(True, fixture.SINGER_TILES[0] + 4 - 128),
+                          (False, fixture.SINGER_TILES[1] + 4 - 128)})
+        self.assertAlmostEqual(log[-1][0] - log[1][0], 5352 + 120, delta=30)
+
+    def test_sparks_and_melody(self):
+        x, y = fixture.SPARKLER
+        rom = fixture.build()
+        colors = struct.unpack("<8H", gfx.nes_palettes_to_gbc(range(0x20, 0x28)))
+        for soft in (False, True):
+            gb = self.start(rom, actors=True, start=(x + 2, y), soft=soft).gb
+            self.answer(gb, "left")
+            map_tiles, before = bytes(gb.memory[1, 0x9000:0x9800]), self.palettes(gb)
+            gb.button("a", 4)
+            ways, white = [], 0
+            for _ in range(140):
+                gb.tick(1, False)
+                oam = [gb.memory[0xFE00 + i * 4:0xFE04 + i * 4] for i in range(16)]
+                sparks = [s for s in oam[::4] if s[2] == fixture.SPARK_TILE + 4 - 128]
+                if sparks:
+                    ways.append(sparks[3][1] - sparks[0][1] & 255)
+                white += self.palettes(gb) == b"\xff\x7f" * 16
+            self.assertEqual(ways[:89], [n * 2 & 255 for n in range(1, 90)])
+            self.assertIn(white, (0,) if soft else (1, 2, 3))
+            self.assertEqual(self.palettes(gb), before)
+            self.assertIn(fixture.STONE_TILES + 4 - 128, self.tiles(gb))
+
+            rows, seen = set(), []
+            for _ in range(fixture.MELODY_FRAMES + 100):
+                gb.tick(1, False)
+                if bytes(gb.memory[1, 0x9000:0x9800]) == map_tiles or not rows and (
+                        self.palettes(gb) == before):
+                    continue
+                rows.add(gb.memory[0xFF42])
+                seen.append(int.from_bytes(self.palettes(gb)[2:4], "little"))
+            self.assertEqual(len(rows), 1 if soft else 4)
+            self.assertEqual(set(seen) & set(colors[1:6]), set(colors[1:6]))
+            self.assertAlmostEqual(len(seen), fixture.MELODY_FRAMES, delta=6)
+            self.assertEqual(self.window(gb)[0], "Oh well.")
+            self.assertIn(fixture.STONE_TILES + 4 - 128, self.tiles(gb))
+            self.assertIsNone(self.answer(gb, "a"))
+            self.assertEqual(bytes(gb.memory[1, 0x9000:0x9800]), map_tiles)
+            self.assertEqual(self.palettes(gb), before)
+            self.assertNotIn(fixture.STONE_TILES + 4 - 128, self.tiles(gb))
+            self.assertAt(gb, (x + 1, y))
 
     def test_train(self):
         x, y = fixture.STATION

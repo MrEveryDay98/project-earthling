@@ -18,6 +18,7 @@
 #include "title.h"
 
 #define MAX_CALLS 4
+#define MELODIES 0x24 // the first of eight songs
 #define MELODY_FLAGS 30 // the flag byte that holds the eight melodies
 
 #define EVENT_TRIGGER 0x40
@@ -57,6 +58,7 @@ static uint8_t triggered; // object to run next: slot + 1
 static uint8_t warp;
 static uint16_t warp_x, warp_y;
 static uint8_t warp_facing, warp_song;
+static uint8_t sparks; // have borrowed the actors' tiles
 static uint8_t leaving; // how the picture goes, see effects.h
 static uint8_t lost; // a battle
 
@@ -243,7 +245,11 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
                 base = return_base[--calls];
                 pc = return_pc[calls];
                 continue;
-            case 0x04: for (a = next(); a; a--) vsync(); continue;
+            case 0x04:
+                a = next();
+                if (state.song >= MELODIES && state.song < MELODIES + 8) effect_melody(a);
+                else for (; a; a--) vsync();
+                continue;
             case 0x05: case 0x06: // presence, see actors_refresh()
             case 0x5B: case 0x5C: case 0x5D: // sound effects
                 pc++;
@@ -429,6 +435,8 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             case 0x67: effect_darken(); continue;
             case 0x68: effect_flash(); continue;
             case 0x69: effect_shake(); continue;
+            case 0x64: effect_concert(); continue;
+            case 0x6A: effect_sparks(running); sparks = 1; continue;
             case 0x3F: triggered = next() + 1; continue;
             default: return; // 0x00, or not supported
         }
@@ -474,7 +482,10 @@ uint8_t script_run(uint8_t number, uint8_t event, uint8_t player_facing) BANKED 
             if (number) continue;
         }
         shown |= dialogue_is_open() | warp | motion_busy;
+        if (sparks) actor_get(running)->r.sprites = 0;
         finish();
+        if (sparks) actors_load_tiles();
+        sparks = 0;
         if (warp) {
             warp = 0;
             if (leaving) effect_leave(leaving);
