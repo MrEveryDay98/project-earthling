@@ -167,11 +167,39 @@ ENVELOPE = (8, 6, 5, 4)  # then the instrument's level
 BEND = (0, 1, 1, 2, 1, 0, -1, -1, -2, -1)
 
 
+def _code(text):
+    return bytes.fromhex("".join(line.split("#")[0] for line in text.split("\n")))
+
+
+# Stands in for the sound driver, at $8000: every effect is one note of 6 frames whose
+# pitch is its number. Those of the triangle also depend on the random number in $BB.
+DRIVER = _code("""
+    4c0980 606060 606060    # jmp frame; reset: rts
+    a204                    # frame: ldx #4
+    bdf007 f02e             # loop: lda $07f0,x; beq play
+    9df807 a906 9de007      # sta $07f8,x; lda #6; sta $07e0,x: frames left
+    bc5180                  # ldy channel,x
+    a9b8 990040             # lda #$b8; sta $4000,y
+    a908 990140             # lda #8; sta $4001,y
+    a5bb 3d5680             # lda $bb; and mask,x
+    1df807 0980 990240      # ora $07f8,x; ora #$80; sta $4002,y
+    a901 990340             # lda #1; sta $4003,y
+    a900 9df007 f00f        # lda #0; sta $07f0,x; beq next
+    bdf807 f00a             # play: lda $07f8,x; beq next
+    dee007 d005             # dec $07e0,x; bne next
+    a900 9df807             # lda #0; sta $07f8,x
+    ca 10bb 60              # next: dex; bpl loop; rts
+    0c00000800              # channel: noise, pulse, unused, triangle, both
+    0000001f00              # mask
+""")
+
+
 def put_music(prg):
     def put(address, data, bank=0x1C):
         at = (bank if address < 0xA000 else 0x1D) * 0x2000 + address % 0x2000
         prg[at:at + len(data)] = data
 
+    put(0x8000, DRIVER)
     for note in range(2, 69):
         period = round(1789773 / 16 / (65.406 * 2 ** ((note - 2) / 12))) - 1
         put(0x8FEA + note * 2, period.to_bytes(2, "big"))

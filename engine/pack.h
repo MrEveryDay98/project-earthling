@@ -30,7 +30,8 @@ enum {
     ASSET_RULES,
     ASSET_PICTURE,
     ASSET_NAMES,
-    ASSET_BATTLE // 0: data, see battle.h; 1: texts; 2: see ship.c
+    ASSET_BATTLE, // 0: data, see battle.h; 1: texts; 2: see ship.c
+    ASSET_SOUNDS = 32
 };
 
 // ASSET_START: x, y, experience to level 2 for characters 0-7, song

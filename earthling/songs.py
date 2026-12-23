@@ -38,9 +38,9 @@ def frequency(period):
     return 2048 - round(131072 * 16 * (period + 1) / _CPU)
 
 
-def noise_clock(index):
+def noise_clock(index, factor=1):
     """NR43 for the clock nearest to that of an NES noise period."""
-    wanted = _CPU / _NOISE_PERIODS[index]
+    wanted = _CPU / _NOISE_PERIODS[index] * factor
 
     def ratio(nr43):
         divider = (nr43 & 7) * 16 or 8

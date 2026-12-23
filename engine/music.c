@@ -11,7 +11,11 @@
 // delays work that has to be done during the blank.
 #define TIMER_START (uint8_t)(256 - 136)
 #define TIMER_AFTER_VBLANK (uint8_t)(256 - 12)
+// While an effect plays there is another interrupt halfway, just for effects: many of
+// them slide in pitch 120 times a second.
+#define TIMER_HALF (uint8_t)(256 - 68)
 
+#define STOP 0x3F // the first number that is not a song
 #define REST 0x7F
 #define LENGTH 0x80 // up to 0xBF
 #define INSTRUMENT 0xC0
@@ -54,30 +58,44 @@ typedef struct {
     const instrument_t *instrument;
 } stream_t;
 
+// start_effect() and step_effects() depend on this layout.
 typedef struct {
     stream_t stream;
-    volatile uint8_t *port; // NRx3
+    volatile uint8_t *port; // NRx3, or in sink[] while an effect has the channel
     uint8_t volume; // NRx2 as last written
     uint8_t timer;  // triangle: frames until it stops; noise: until the next step
     uint8_t high;   // of the frequency as last written
     uint16_t frequency;
     const uint8_t *envelope; // noise: steps of the drum hit
     const uint8_t *bend;
+    // An effect's steps of 4 bytes: half ticks, NRx2 (0: unchanged), NRx3, and NRx4
+    // with the duty in bits 4-3. They end with a 0.
+    const uint8_t *effect;
+    uint8_t left; // half ticks until its next step, 0: no effect
 } channel_t;
 
 static channel_t channels[4];
+static uint8_t sink[4]; // stands in for NRx1-NRx4
+static volatile uint8_t requests[4]; // by kind of effect
+static volatile uint8_t requested; // whether there are any
+static uint8_t active;  // whether any channel has an effect
+static uint8_t halfway; // the next interrupt is the one between two ticks
+static uint8_t on_pulse; // the effect that started last on channel 1
+static uint8_t random;
+static asset_t sounds;
 static volatile uint8_t song; // 0: none
 static volatile uint8_t playing; // the interrupt leaves all state alone if 0
 static uint8_t bank;
 
+// Leaves out the channels that effects have.
 static void silence(void) {
-    NR12_REG = SILENT;
-    NR14_REG = TRIGGER;
-    NR22_REG = SILENT;
-    NR24_REG = TRIGGER;
-    NR32_REG = 0;
-    NR42_REG = SILENT;
-    NR44_REG = TRIGGER;
+    channel_t *c;
+    volatile uint8_t *port;
+    for (c = channels; c != &channels[4]; c++) {
+        port = c->port;
+        port[-1] = SILENT; // turns channel 3 off too
+        port[1] = TRIGGER;
+    }
 }
 
 // Runs a channel's stream up to its next note and returns that. In assembly
@@ -244,8 +262,8 @@ static void pulse(channel_t *c) {
         bend(c);
         if (!c->envelope) return;
         volume = *c->envelope;
-        if (!volume) return;
-        c->envelope++;
+        if (volume) c->envelope++;
+        else volume = c->envelope[-1]; // for the end of an effect
     } else {
         note = advance(c);
         c->envelope = c->bend = 0;
@@ -253,7 +271,6 @@ static void pulse(channel_t *c) {
         if (note != REST) {
             start_note(c, note);
             instrument = c->stream.instrument;
-            c->port[-2] = instrument->duty;
             volume = instrument->volume;
             c->envelope = instrument->envelope;
         }
@@ -261,6 +278,7 @@ static void pulse(channel_t *c) {
     if (volume == c->volume) return;
     c->volume = volume;
     port = c->port;
+    port[-2] = c->stream.instrument->duty;
     port[-1] = volume;
     port[1] = TRIGGER | c->high; // a new volume needs a restart
 }
@@ -271,7 +289,7 @@ static void triangle(void) {
     uint8_t note;
     if (--c->stream.left) {
         bend(c);
-        if (c->timer && !--c->timer) NR32_REG = 0;
+        if (c->timer && !--c->timer) c->port[-1] = 0;
         return;
     }
     note = advance(c);
@@ -281,11 +299,12 @@ static void triangle(void) {
         start_note(c, note);
         c->timer = c->stream.gate;
     }
-    NR32_REG = c->timer ? 0x20 : 0;
+    c->port[-1] = c->timer ? 0x20 : 0;
 }
 
 static void noise(void) {
     channel_t *c = &channels[3];
+    volatile uint8_t *port;
     const uint8_t *step;
     if (!--c->stream.left) {
         c->envelope = CHUNK->hits[advance(c) & 31];
@@ -295,32 +314,266 @@ static void noise(void) {
     step = c->envelope;
     c->timer = *step++;
     if (!c->timer) return;
-    NR43_REG = step[1];
+    port = c->port;
+    *port = step[1];
     if (*step) {
-        NR42_REG = *step;
-        NR44_REG = TRIGGER;
+        port[-1] = *step;
+        port[1] = TRIGGER;
     }
     c->envelope = step + 2;
 }
 
+static void stop_effects(void) {
+    channel_t *c = channels;
+    volatile uint8_t *port;
+    active = halfway = 0;
+    for (port = &NR13_REG; port != &NR13_REG + 20; port += 5) {
+        c->left = 0;
+        c->port = port;
+        c++;
+    }
+}
+
+// Effects start with a table of 128 words, by sound. An effect is a list of: channel,
+// number of versions less one, a word for each version. The list ends with 0xFF. Words
+// are distances from their own second byte, 0: none. A version is taken at random.
+static void start_effect(uint8_t sound) __naked {
+    sound;
+    __asm
+        add  a, a
+        ld   e, a
+        ld   d, #0
+        ld   hl, #_sounds + 4   ; data
+        ld   a, (hl+)
+        ld   h, (hl)
+        ld   l, a
+        add  hl, de
+        ld   e, (hl)
+        inc  hl
+        ld   d, (hl)
+        ld   a, d
+        or   a, e
+        ret  z
+        add  hl, de
+    1$:
+        ld   a, (hl+)
+        ld   b, a
+        inc  a
+        ret  z
+        ld   c, (hl)
+        inc  hl
+        ld   a, (_random)       ; random = random * 5 + DIV
+        ld   e, a
+        add  a, a
+        add  a, a
+        add  a, e
+        ld   e, a
+        ldh  a, (_DIV_REG + 0)
+        add  a, e
+        ld   (_random), a
+        push hl
+        and  a, c
+        add  a, a
+        ld   e, a
+        ld   d, #0
+        add  hl, de
+        ld   e, (hl)
+        inc  hl
+        ld   d, (hl)
+        add  hl, de
+        push hl
+        ld   hl, #_channels + 10 ; port
+        ld   de, #24            ; sizeof(channel_t)
+        inc  b
+        jr   3$
+    2$:
+        add  hl, de
+    3$:
+        dec  b
+        jr   nz, 2$
+        ld   (hl), #<(_sink + 2)
+        inc  hl
+        ld   (hl), #>(_sink + 2)
+        ld   e, #10
+        add  hl, de
+        pop  de
+        ld   (hl), e            ; effect
+        inc  hl
+        ld   (hl), d
+        inc  hl
+        ld   (hl), #1           ; left
+        pop  hl
+        inc  c                  ; b is 0
+        add  hl, bc
+        add  hl, bc
+        jr   1$
+    __endasm;
+}
+
+// At the end of an effect the music goes on: a pulse note at once if its instrument
+// has an envelope, everything else with the next note.
+static void step_effects(void) __naked {
+    __asm
+        xor  a, a
+        ld   (_active), a
+        ld   de, #_channels
+        ld   c, #<(_NR13_REG)
+    1$:
+        ld   hl, #23            ; left
+        add  hl, de
+        ld   a, (hl)
+        or   a, a
+        jr   z, 4$
+        ld   (_active), a
+        dec  (hl)
+        jr   nz, 4$
+        dec  hl
+        ld   a, (hl-)           ; effect
+        ld   l, (hl)
+        ld   h, a
+        dec  c
+        ld   a, (hl+)
+        or   a, a
+        jr   z, 3$
+        ld   b, a
+        ld   a, (hl+)
+        or   a, a
+        jr   z, 2$
+        ldh  (c), a             ; NRx2
+        ld   a, c
+        sub  a, #<(_NR42_REG)
+        jr   nz, 2$
+        ; A restart makes the noise begin with long pulses, which would leave little
+        ; of a low sound. This runs it through them at full speed, in 170 us.
+        ldh  (_NR43_REG + 0), a
+        ld   a, #TRIGGER
+        ldh  (_NR44_REG + 0), a
+        ld   a, #89
+    5$:
+        dec  a
+        jr   nz, 5$
+    2$:
+        inc  c
+        ld   a, (hl+)
+        ldh  (c), a             ; NRx3
+        inc  c
+        ld   a, (hl+)
+        ldh  (c), a             ; NRx4
+        dec  c
+        dec  c
+        dec  c
+        add  a, a
+        add  a, a
+        add  a, a
+        ldh  (c), a             ; NRx1
+        inc  c
+        inc  c
+        push bc
+        ld   b, h
+        ld   c, l
+        ld   hl, #21            ; effect
+        add  hl, de
+        ld   a, c
+        ld   (hl+), a
+        ld   a, b
+        ld   (hl+), a
+        pop  bc
+        ld   (hl), b            ; left
+        jr   4$
+    3$: ; the end
+        ld   a, #SILENT
+        ldh  (c), a
+        inc  c
+        inc  c
+        ld   a, #TRIGGER
+        ldh  (c), a
+        dec  c
+        ld   hl, #10
+        add  hl, de
+        ld   (hl), c            ; port
+        inc  hl
+        ld   (hl), #0xFF
+        inc  hl
+        ld   (hl), #SILENT      ; volume
+        inc  hl
+        ld   (hl), #0           ; timer
+        inc  hl
+        inc  hl
+        ld   a, (hl+)           ; frequency
+        ldh  (c), a
+        inc  c
+        ld   a, (hl-)
+        ldh  (c), a
+        dec  c
+        dec  hl
+        ld   (hl), a            ; high
+    4$:
+        ld   hl, #24            ; sizeof(channel_t)
+        add  hl, de
+        ld   d, h
+        ld   e, l
+        ld   a, c
+        add  a, #5
+        ld   c, a
+        sub  a, #<(_NR13_REG + 20)
+        jr   nz, 1$
+        ret
+    __endasm;
+}
+
+static void start_effects(void) {
+    uint8_t i, sound;
+    requested = 0;
+    for (i = 0; i != 4; i++) {
+        sound = requests[i];
+        if (!sound) continue;
+        requests[i] = 0;
+        // An effect that ends in this tick does not block any more.
+        if (sound > SOUND_PULSE && channels[0].left
+            && (channels[0].left != 1 || *channels[0].effect)) {
+            if (on_pulse < SOUND_PULSE) continue;
+            // Healing is not cut short by letters and buttons, only held up.
+            if (on_pulse == SOUND_PULSE + 7
+                && (sound == SOUND_PULSE + 5 || sound == SOUND_PULSE + 14)) {
+                channels[0].left += 2;
+                continue;
+            }
+        }
+        if (sound & SOUND_BOTH) on_pulse = sound;
+        start_effect(sound);
+    }
+}
+
 static void tick(void) {
-    uint8_t mapped;
-    if (!playing) return;
     // SWITCH_ROM stores the number before it writes the bank register, so a
     // switch interrupted halfway still ends with the right bank.
-    mapped = _current_bank;
-    SWITCH_ROM_MBC5(bank);
-    pulse(&channels[0]);
-    pulse(&channels[1]);
-    triangle();
-    noise();
+    uint8_t mapped = _current_bank;
+    uint8_t half = halfway;
+    halfway = 0;
+    if (requested | active) {
+        SWITCH_ROM_MBC5(sounds.bank);
+        if (requested && !half) start_effects();
+        step_effects();
+        if (!half) halfway = active;
+        if (half | active) TIMA_REG = TIMER_HALF;
+    }
+    if (playing && !half) {
+        SWITCH_ROM_MBC5(bank);
+        pulse(&channels[0]);
+        pulse(&channels[1]);
+        triangle();
+        noise();
+        if (!playing) {
+            stop_effects();
+            silence();
+            song = 0;
+        }
+    }
     SWITCH_ROM_MBC5(mapped);
-    if (playing) return;
-    silence();
-    song = 0;
 }
 
 static void follow_display(void) {
+    halfway = 0;
     TIMA_REG = TIMER_AFTER_VBLANK;
 }
 
@@ -331,8 +584,14 @@ void music_play(uint8_t number) {
     uint8_t i, mapped;
 
     if (!number || number == song) return;
-    playing = 0;
-    silence();
+    CRITICAL {
+        playing = 0;
+        if (number >= STOP) {
+            stop_effects();
+            number = 0;
+        }
+        silence();
+    }
     song = number;
     mapped = _current_bank;
     for (i = 0; pack_find(ASSET_MUSIC, i, &asset); i++) {
@@ -353,22 +612,16 @@ void music_play(uint8_t number) {
     SWITCH_ROM_MBC5(mapped);
 }
 
+void sound_play(uint8_t sound) {
+    requests[sound >> 5] = sound;
+    requested = 1;
+}
+
 void music_init(void) {
-    uint8_t i;
-    NR52_REG = 0x80;
-    NR51_REG = 0xFF;
-    NR50_REG = 0x77;
-    NR10_REG = 0;
-    for (i = 0; i != 8; i++) {
-        AUD3WAVE[i] = 0xFE - i * 0x22;
-        AUD3WAVE[i + 8] = 0x01 + i * 0x22;
-    }
-    NR30_REG = 0x80;
+    pack_find(ASSET_SOUNDS, 0, &sounds);
+    speaker_init();
+    stop_effects();
     silence();
-    NR34_REG = TRIGGER;
-    channels[0].port = &NR13_REG;
-    channels[1].port = &NR23_REG;
-    channels[2].port = &NR33_REG;
     CRITICAL {
         add_TIM(tick);
         add_VBL(follow_display);

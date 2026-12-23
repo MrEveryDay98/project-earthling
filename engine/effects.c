@@ -6,6 +6,7 @@
 #include <gb/cgb.h>
 #include <rand.h>
 
+#include "music.h"
 #include "pack.h"
 #include "screens.h"
 #include "state.h"
@@ -128,7 +129,8 @@ uint8_t effect_quake(void) BANKED {
     keep();
     for (i = 0; i != MAP_COLORS; i++) before[i] = kept[i];
     effect_darken();
-    for (i = 0; i != 10; i++) { // the source plays sound 7 each time
+    for (i = 0; i != 10; i++) {
+        sound_play(SOUND_NOISE + 7);
         SCX_REG ^= 4;
         keys |= joypad();
         wait(1);

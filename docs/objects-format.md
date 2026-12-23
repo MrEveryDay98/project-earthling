@@ -330,7 +330,6 @@ These differ from the source:
   The player's position stays on the ground below it.
 - Character 6's tiles for the other leg are in free places next to the first ones;
   `earthling/actors.py` puts both in CHR bank 0xFE, where the source has none.
-- The short quakes of event flag 248 are silent.
 - B does not make the player run.
 - A door cuts to black at once. The source fades out first, for 3-12 frames, and
   is then black for 21-28 frames; here it is 14-15.
