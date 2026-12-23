@@ -124,3 +124,10 @@ python3 -m unittest discover -t . -s tests
 The tests use a synthetic ROM with original content. The engine tests also need
 GBDK and `pip install pyboy`, and are skipped without them. Set `EARTHLING_ROM`
 to your dump to add a random walk through the real world, checked tile by tile.
+
+## Licence
+
+The code and notes in this repository are under the [MIT licence](LICENSE). It doesn't
+cover *Mother* / *EarthBound Beginnings*, or ROMs built from it: those belong to their
+owners. Pyodide and Python, which `web/build.py` puts into the page, have their own
+licences, in `web/LICENSES`.
