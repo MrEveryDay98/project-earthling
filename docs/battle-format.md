@@ -314,6 +314,30 @@ The original ran in an emulator with patches that record every random number.
 
 Not run: characters 6 and 7 gaining levels.
 
+## The scene before the final battle
+
+Battle A2 calls bank 14 at `$9779` first, wherever it was started. The picture is made of
+four name tables below each other in CHR banks 54-57, with tiles from banks 50-53. The top
+ten rows are the ground; the ship is further down, 120 rows with what the ending shows. A
+split at line 159 keeps the ground in place while the rest scrolls.
+
+1. All colours go to 38 in four steps, for about 100 frames altogether. Song B starts, the
+   party stands on the horizon and looks up, and the picture appears in four steps.
+2. The script at `$99C2` runs: pairs of a number of frames and a mode, ended by 0.
+3. The music stops. 180 frames later the picture goes black, and after about 70 frames the
+   battle starts, without the white frame and the circle.
+
+| Mode | Meaning |
+|---|---|
+| bit 7 | the picture moves by a line every 4 frames |
+| bit 6 | down instead of up |
+| bit 5 | by 4 lines every frame instead |
+| bit 2 | the picture shakes |
+| bits 0-1 | first the background colour is number 1-3 at `$9A05` for 2 frames |
+
+Only bits 7, 0 and 1 are used here: 176 lines in 704 frames, with seven flashes. The
+ending uses the same routine with the scripts at `$99D5`, `$99E0` and `$99E9`.
+
 ## Flashes
 
 Measured in the original at 60 frames per second:
@@ -338,4 +362,8 @@ Measured in the original at 60 frames per second:
 - Flashes have the original's colours and speed, or with `--soft-flashes` a quarter of
   the colour that comes and goes slowly in the same time. All of them go through
   `tint()` in `battle_screen.c`.
-- Missing: sound effects and the scene before the final battle.
+- The scene before the final battle is ASSET_BATTLE 2, made by `ship.py` and shown by
+  `ship.c`. The ground is the window layer and the ship the background, so the picture
+  needs no split. The lines where they meet are the source's, but the ship's widest part
+  is 40 pixels narrower, and it is centred. Its flashes follow `--soft-flashes` too.
+- Missing: sound effects.

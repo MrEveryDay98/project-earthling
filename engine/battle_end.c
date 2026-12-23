@@ -8,6 +8,7 @@
 #include "motion.h"
 #include "music.h"
 #include "screens.h"
+#include "ship.h"
 
 #define MAX_LEVEL 99
 #define MAX_STAT 255
@@ -227,6 +228,7 @@ uint8_t battle_run(uint8_t number, uint8_t scripted) BANKED {
     battle.scripted = scripted;
     battle.tank = vehicle;
     battle_prepare(number);
+    if (battle.kind == KIND_FINAL) ship_rise();
     music_play(battle_group.song);
     battle_close();
     battle_open();

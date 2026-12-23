@@ -332,6 +332,8 @@ These differ from the source:
   `earthling/actors.py` puts both in CHR bank 0xFE, where the source has none.
 - The short quakes of event flag 248 are silent.
 - B does not make the player run.
+- A door cuts to black at once. The source fades out first, for 3-12 frames, and
+  is then black for 21-28 frames; here it is 14-15.
 
 One button both talks and checks: the check event follows if talking brought up
 no text.

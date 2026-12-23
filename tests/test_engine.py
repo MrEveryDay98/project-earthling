@@ -697,7 +697,7 @@ class EngineTest(unittest.TestCase):
         self.assertIn(beside(-1, 0), self.sprites(gb))
         # One object there shows two pictures in turn, another one trembles.
         pictures, places = set(), set()
-        for _ in range(600):
+        for _ in range(2000):  # it only does so now and then
             gb.tick(1, False)
             places.update(self.sprites(gb))
             pictures.add(tuple(self.tiles(gb)))
@@ -995,6 +995,31 @@ class EngineTest(unittest.TestCase):
                 gb.tick(20, False)
             self.assertAlmostEqual(self.flash(gb, soft, limit=1), 15, delta=4)
             self.assertAlmostEqual(self.flash(gb, soft, limit=1), 40, delta=6)
+
+    def test_last_battle(self):
+        rom = fights.with_statue(fixture.build(), fights.LAST)
+        for soft in (False, True):
+            machine = self.start(rom, actors=True, soft=soft)
+            gb, scene = machine.gb, machine.model.a[pack.BATTLE, 2]
+            self.answer(gb, "left")
+            people = len(self.sprites(gb))
+            gb.button("a", 4)
+            gb.tick(150, False)
+            rows = [scene[66 + y * 40:][:40] for y in range(14)]
+
+            def shown(at):
+                return b"".join(bytes(gb.memory[bank, at:at + 20]) for bank in (0, 1))
+            self.assertEqual([shown(0x9C00 + y * 32) for y in range(7)], rows[:7])
+            self.assertEqual(set(gb.memory[0, 0x9800:0x9980]), {0})
+            self.assertLess(len(self.sprites(gb)), people)  # only the party
+            for _ in range(2):
+                self.assertAlmostEqual(self.flash(gb, soft, limit=1), 14 if soft else 2, delta=1)
+            gb.tick(80, False)
+            self.assertEqual(gb.memory[0xFF42], sum(fights.RISE[2::2]) // 4)
+            self.assertEqual([shown(0x9980 + y * 32) for y in range(7)], rows[7:])
+            gb.tick(240, False)
+            self.assertIn("Giant is here.", self.battle(gb))
+            self.assertEqual(self.rows(gb, 1, 1), ["Name     1  15   5"])
 
     def flash(self, gb, soft, limit):
         """Waits for the first colour to change and come back. Checks that it only

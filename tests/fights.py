@@ -2,7 +2,7 @@
 import dataclasses
 import struct
 
-from earthling import battle, party, text, world
+from earthling import battle, party, ship, text, world
 
 ACTOR, TARGET = (text.STRING, 0x0580), (text.STRING, 0x0588)
 AMOUNT = (text.NUMBER, 0x0590, 2, 0)
@@ -17,7 +17,7 @@ MESSAGES = {TEXTS + number: [*tokens, *END] for number, tokens in {
     GAIN: ["Fight ", AMOUNT, "."], 0x79: [TARGET, " melts."]}.items()}
 
 BLOB, GIANT = 1, 2  # enemies
-BLOBS, ONE_GIANT = 1, 2  # battles
+BLOBS, ONE_GIANT, LAST = 1, 2, 3  # battles
 BLOB_NAME, GIANT_NAME = "Blob", "Giant"
 BLOB_EXPERIENCE, BLOB_MONEY, CHR_BANK, SONG = 2, 25, 5, 3
 SHAPE = [bytes(range(row * 4, row * 4 + 4)) for row in range(3)]
@@ -47,9 +47,11 @@ def put(prg):
     nobody = battle.NOBODY, 0
     for number in range(battle.GROUP_COUNT):
         members = {BLOBS: ((BLOB, 1), nobody, (BLOB, 2), (BLOB, 0x83)),
-                   ONE_GIANT: (nobody, (GIANT, 0), nobody, nobody)}.get(number, (nobody,) * 4)
+                   ONE_GIANT: (nobody, (GIANT, 0), nobody, nobody),
+                   LAST: (nobody, (GIANT, 0), nobody, nobody)}.get(number, (nobody,) * 4)
+        kind = 5 if number == LAST else 0
         at = battle.GROUPS + number * 10
-        prg[at:at + 10] = bytes((*sum(members, ()), 0 << 5 | 1, SONG << 4 | 1))
+        prg[at:at + 10] = bytes((*sum(members, ()), kind << 5 | 1, SONG << 4 | 1))
     prg[battle.POSITIONS + 4:battle.POSITIONS + 8] = bytes((20, 12, 4, 26))
     prg[battle.PALETTES + 32:battle.PALETTES + 64] = bytes((0x0F, 0x30, 0x16, 0x12)) * 8
 
@@ -78,6 +80,28 @@ def put(prg):
     for i in range(2):
         struct.pack_into("<2H", prg, party.DEFEAT + i * 4, (DEFEAT[0] - 8) << 6 | SONG,
                          (DEFEAT[1] - 7) << 6)
+
+
+# What rises before the last battle: frames and what happens. 56 lines in all.
+RISE = bytes((8, 0, 128, 0x80, 32, 0x82, 32, 0x81, 32, 0x80, 0))
+RISE_FIRST = 5  # * 16 is the first line on screen
+FULL, EDGE, STONE = 1, 2, 3  # tiles
+
+
+def put_ship(prg, chr_):
+    prg[ship.FADE], prg[ship.FIRST] = 0x28, RISE_FIRST
+    prg[ship.SCRIPT:ship.SCRIPT + len(RISE)] = RISE
+    prg[ship.FLASHES:ship.FLASHES + 4] = bytes((0x0F, 0x16, 0x30, 0x12))
+    prg[ship.PALETTES:ship.PALETTES + 16] = bytes((0x0F, 0x12, 0x30, 0x10)) * 4
+    for tile, pattern in enumerate((bytes(16), b"\xff" * 16, b"\xff" * 8 + bytes(8))):
+        chr_[ship.TILES + tile * 16:ship.TILES + tile * 16 + 16] = pattern
+    names = bytearray(4 * 0x400)
+    for y in range(ship.GROUND_ROWS):
+        names[y * 32:y * 32 + 32] = bytes(STONE + (x + y) % 5 for x in range(32))
+    for y in range(7):  # a wide thing, then something below it
+        row = bytes((0,) * 4 + (EDGE,) + (FULL,) * 22 + (EDGE,) + (0,) * 4)
+        names[0x400 + y * 32:0x420 + y * 32] = row if y < 6 else bytes(range(32))
+    chr_[ship.NAMES:ship.NAMES + len(names)] = names
 
 
 def dangerous(rom):

@@ -9,6 +9,10 @@ enum { LEAVE_PLAIN, LEAVE_DOOR, LEAVE_WHITE, LEAVE_FLASHING, LEAVE_WHIRL, LEAVE_
 
 // Fades out and switches the display off, with all colours back.
 void effect_leave(uint8_t how) BANKED;
+// Everything turns into one colour, or from it into these: 32 for the background,
+// 32 for sprites.
+void effect_fade(uint16_t to) BANKED;
+void effect_appear(uint16_t from, const uint16_t *colours) BANKED;
 void effect_darken(void) BANKED; // the map, by a quarter each time
 void effect_flash(void) BANKED;
 void effect_shake(void) BANKED;

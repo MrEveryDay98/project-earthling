@@ -235,12 +235,13 @@ static void glow(palette_color_t colour, uint8_t step, uint8_t steps) {
 
 void battle_close(void) BANKED {
     uint8_t *kept = colours, i, radius, x, y, square, from;
+    pack_read(ASSET_RULES, 0, RULES_SOFT, &soft, 1);
+    if (battle.kind == KIND_FINAL) return; // it is gone already
     vsync();
     for (i = 0; i != 64; i++) {
         BCPS_REG = i;
         *kept++ = BCPD_REG;
     }
-    pack_read(ASSET_RULES, 0, RULES_SOFT, &soft, 1);
     if (!soft) tint(RGB_WHITE, 4);
     vsync();
     set_bkg_palette(0, 8, (const palette_color_t *)colours);

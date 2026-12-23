@@ -451,4 +451,5 @@ def build():
     put_music(prg)
     put_title(prg, chr_)
     fights.put(prg)
+    fights.put_ship(prg, chr_)
     return NesRom(bytes(prg), bytes(chr_), 4, True)

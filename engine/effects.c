@@ -46,7 +46,8 @@ static palette_color_t mix(palette_color_t from, palette_color_t to, uint8_t ste
     return out;
 }
 
-// Moves the first colours towards one; step STEPS reaches it.
+// Moves the first colours towards one; step STEPS reaches it. Mixing takes about as
+// long as a step in the source, 4 frames.
 static void tint(palette_color_t to, uint8_t step, uint8_t count) {
     static palette_color_t mixed[COLORS];
     uint8_t i;
@@ -76,17 +77,24 @@ void effect_flash(void) BANKED {
     tint(0, 0, COLORS);
 }
 
+void effect_fade(palette_color_t to) BANKED {
+    uint8_t i;
+    keep();
+    for (i = 1; i <= STEPS; i++) tint(to, i, COLORS);
+}
+
+void effect_appear(palette_color_t from, const palette_color_t *colours) BANKED {
+    uint8_t i;
+    for (i = 0; i != COLORS; i++) kept[i] = colours[i];
+    for (i = STEPS; i--;) tint(from, i, COLORS);
+}
+
 void effect_leave(uint8_t how) BANKED {
     palette_color_t to = 0;
-    uint8_t i;
     if (how == LEAVE_FLASHING) effect_flash();
     if (how == LEAVE_WHITE) to = RGB(31, 31, 31);
     if (how == LEAVE_WHIRL || how == LEAVE_STARS) to = RGB(0, 12, 31);
-    keep();
-    for (i = 1; i <= STEPS; i++) {
-        tint(to, i, COLORS);
-        wait(4);
-    }
+    effect_fade(to);
     screen_hide(how == LEAVE_WHITE ? to : 0);
     set_sprite_palette(0, 8, kept + COLORS / 2);
 }

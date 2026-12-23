@@ -1,8 +1,9 @@
+import dataclasses
 import struct
 import unittest
 
 from earthling import (actors, battle, convert, dialogue, gfx, ines, items, music, objects, pack,
-                       party, songs, text, title, world)
+                       party, ship, songs, text, title, world)
 from earthling import fights as fight_assets
 from tests import fights, fixture
 
@@ -399,6 +400,34 @@ class BattleTest(unittest.TestCase):
         words = bytes((0x11, *map(text.tile, " loses "), 0x13, text.tile("."), 0))
         self.assertEqual(texts[at:at + len(words)], words)
         self.assertEqual(texts[texts[0] | texts[1] << 8], 0)  # an unused one
+
+
+class ShipTest(unittest.TestCase):
+    def test_scene(self):
+        rom = fixture.build()
+        blob = ship.scene(rom)
+        self.assertEqual(blob[2:8], gfx.nes_palettes_to_gbc((0x16, 0x30, 0x12)))
+        tiles, blank = blob[40:42]
+        self.assertEqual((tiles, blank), (5, 0))
+        self.assertEqual(blob[42:66].rstrip(b"\0"), fights.RISE[:-1])
+        rows = [blob[66 + y * 40:][:40] for y in range(ship.GROUND_ROWS + 7)]
+        self.assertEqual(len(blob), 66 + 40 * len(rows) + 16 * tiles)
+        self.assertEqual(rows[1][:3], bytes(fights.STONE + (6 + 1 + x) % 5 for x in range(3)))
+        self.assertEqual(rows[1][20:], b"\x08" * 20)
+        self.assertEqual(rows[-1][:20], bytes(range(6, 26)))
+        # 24 tiles wide, but 20 pixels narrower on either side
+        left, middle, right = (list(blob[-80:][rows[ship.GROUND_ROWS][x] * 16:][:16])
+                               for x in (0, 9, 19))
+        self.assertEqual(middle, [255] * 16)
+        self.assertEqual((left[:2], right[:2]), ([0x0F, 0x00], [0xF0, 0x00]))
+        self.assertEqual(set(rows[ship.GROUND_ROWS][20:]), {0})
+
+    def test_a_ship_too_wide(self):
+        rom = fixture.build()
+        chr_ = bytearray(rom.chr)
+        chr_[ship.NAMES + 0x400:ship.NAMES + 0x420] = bytes(range(32))
+        with self.assertRaises(ValueError):
+            ship.scene(dataclasses.replace(rom, chr=bytes(chr_)))
 
 
 class PackTest(unittest.TestCase):

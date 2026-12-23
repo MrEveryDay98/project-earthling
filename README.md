@@ -64,7 +64,7 @@ bank, storage and saving (on the cartridge).
 
 Battles follow the original's rules: random ones and those of the story, all actions,
 items and PSI, automatic fighting, running away, experience, levels, found items and
-defeat. Only the scene before the final battle is missing.
+defeat, and the scene before the final battle.
 
 People walk about in cutscenes and lead the player along, party members join, leave
 and walk behind the player, and the train, aeroplane, tank and boat work.
