@@ -84,7 +84,9 @@ void battle_write_number(uint8_t *end, uint32_t value) {
 }
 
 void battle_wait(uint8_t frames) BANKED {
-    for (; frames && !(joypad() & (J_A | J_B)); frames--) vsync();
+    // B may still be held from running.
+    uint8_t keys = state.setup[SETUP_B] == BUTTON_RUN ? J_A : J_A | J_B;
+    for (; frames && !(joypad() & keys); frames--) vsync();
 }
 
 void battle_name(uint8_t slot, uint8_t *to) {

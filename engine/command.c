@@ -195,7 +195,7 @@ static uint8_t pick_target(uint8_t rows) {
         if (target != i) sound_play(SOUND_MOVE);
     } while (!(keys & KEYS));
     sound_play(SOUND_PRESS);
-    while (joypad() & KEYS) vsync();
+    dialogue_release();
     fill_win_rect(1, rows + 3, 1, DIALOGUE_ROWS, CHAR_SPACE);
     fill_win_rect(2, rows + 2, 4, 1, 0xDC);
     return keys & J_A;
@@ -221,7 +221,7 @@ static uint8_t pick_row(uint8_t first, uint8_t count, uint8_t sideways) {
         if ((keys & J_B) || ((keys & J_A) && !count)) at = MENU_CANCEL;
         else if (!(keys & J_A)) continue;
         sound_play(SOUND_PRESS);
-        while (joypad() & KEYS) vsync();
+        dialogue_release();
         return at;
     }
 }
@@ -847,5 +847,6 @@ void command_menu(void) BANKED {
         dialogue_close();
         actors_refresh();
     }
-    while (joypad()) vsync();
+    while (joypad() & ~J_B) vsync();
+    dialogue_release();
 }

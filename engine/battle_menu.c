@@ -221,7 +221,7 @@ uint8_t battle_choose(void) BANKED {
             case SING: done = take(ACTION_SING); break;
         }
     }
-    while (joypad() & KEYS) vsync();
+    dialogue_release();
     battle_clear();
     return done;
 }

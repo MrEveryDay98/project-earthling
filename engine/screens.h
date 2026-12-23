@@ -66,5 +66,6 @@ void dialogue_draw_lines(void); // after changing dialogue_lines
 void dialogue_put(uint8_t character);
 void dialogue_new_line(void);
 void dialogue_wait(void); // for A or B
+void dialogue_release(void);
 
 #endif

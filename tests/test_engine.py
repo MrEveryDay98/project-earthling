@@ -484,11 +484,13 @@ class EngineTest(unittest.TestCase):
         self.assertIsNone(self.answer(gb, "b"))
 
     def test_message_speed(self):
-        def frames(presses):
+        def frames(presses, held=None):
             """How long the first message of a battle stays."""
             gb = self.start(fights.with_statue(fixture.build(), fights.BLOBS), actors=True).gb
             self.keys(gb, "start", *["down"] * 4, "a", "down", "down", *presses, "a", "b",
                       "b", "left")
+            if held:
+                gb.button_press(held)
             gb.button("a", 4)
             count = 0
             for _ in range(900):
@@ -496,7 +498,10 @@ class EngineTest(unittest.TestCase):
                 shown = "\n".join(self.rows(gb, 0, 9)) if gb.memory[0xFF40] & 0x20 else ""
                 count += "Blob A is here." in shown and "Blob B" not in shown
             return count
-        self.assertAlmostEqual(frames(("right", "right")) - frames(("left", "left")), 64, delta=4)
+        slow = frames(("right", "right"))
+        self.assertAlmostEqual(slow - frames(("left", "left")), 64, delta=4)
+        # B is for running here, so it may still be held. It prints faster, but skips nothing.
+        self.assertGreater(frames(("right", "right"), held="b"), 64)
 
     def test_running(self):
         """B makes steps twice as fast, and what comes into view is drawn in time."""
@@ -536,6 +541,25 @@ class EngineTest(unittest.TestCase):
             for at, picture in seen[1].items():
                 picture[56:88, 64:96] = seen[0][at][56:88, 64:96]  # the player's legs
                 self.assertTrue((picture == seen[0][at]).all(), at)
+
+    def test_running_into_texts(self):
+        """B may stay held: A alone goes on in texts, menus and battles."""
+        rom = fights.with_statue(fixture.build(), fights.BLOBS)
+        gb = self.start(rom, actors=True).gb
+        gb.button_press("b")
+        self.assertEqual(self.answer(gb, "a", "a", "a"), ["A box!", "It has", "Rope.", "Taken."])
+        self.assertIsNone(self.answer(gb, "a"))
+        self.assertEqual(self.answer(gb, "start", "down", "down", "down", "a"),
+                         ["Nothing left.", "", "", ""])
+        self.assertIsNone(self.answer(gb, "a", "left"))
+        for _ in range(40):
+            gb.button("a", 4)
+            gb.tick(40, False)
+            if any(line.startswith("I count") for line in self.rows(gb, 0, 9)):
+                break
+        else:
+            self.fail("the battle hangs")
+        self.assertIsNone(self.answer(gb, "a"))
 
     def keyboard(self, gb, word, rows=len(fixture.LETTERS)):
         """Types a word, starting with the cursor on the first letter, and goes back there."""

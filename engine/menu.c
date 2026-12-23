@@ -42,7 +42,7 @@ void menu_open(uint8_t rows) {
 
 static void close_menu(void) {
     sound_play(SOUND_PRESS);
-    while (joypad() & KEYS) vsync();
+    dialogue_release();
     if (!open_rows) dialogue_close_menu();
 }
 

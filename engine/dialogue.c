@@ -61,9 +61,18 @@ static uint8_t menu_rows;
 static uint8_t cash_shown;
 static uint8_t is_read; // no need to wait for a button before moving on
 
+// Waits until A and B are up. B may stay held if it is for running.
+void dialogue_release(void) {
+    while (joypad() & (state.setup[SETUP_B] == BUTTON_RUN ? J_A : KEYS)) vsync();
+}
+
 void dialogue_wait(void) {
-    while (joypad() & KEYS) vsync();
-    while (!(joypad() & KEYS)) vsync();
+    uint8_t keys = 0xFF, before;
+    do {
+        vsync();
+        before = keys;
+        keys = joypad();
+    } while (!(keys & ~before & KEYS));
     dialogue_unread = 0;
 }
 
@@ -350,7 +359,7 @@ uint8_t dialogue_choose(uint16_t options) {
     }
     sound_play(SOUND_PRESS);
     lines[row][second ? SECOND_OPTION : 0] = CHAR_CURSOR;
-    while (joypad() & KEYS) vsync();
+    dialogue_release();
     dialogue_unread = 0;
     is_read = 1;
     return previous & J_B ? 2 : second;
@@ -363,7 +372,7 @@ uint8_t dialogue_is_open(void) {
 void dialogue_close(void) {
     if (!is_open) return;
     if (!is_read) dialogue_wait();
-    while (joypad() & KEYS) vsync();
+    dialogue_release();
     HIDE_WIN;
     is_open = 0;
 }

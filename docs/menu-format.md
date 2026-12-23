@@ -133,6 +133,10 @@ further pages with A, and other members with left and right.
 START always opens the menu, so Setup has only B (run in a new game) and SELECT (town
 map). `state.setup` holds the choices.
 
+Somebody who runs into a text or a battle can go on holding B: A works all the same, in
+the original as well. **[run]** So `dialogue_release()` doesn't wait for B while it runs,
+and `battle_wait()` doesn't take it for a wish to skip the message.
+
 - 26: steps sideways at full speed take two frames instead of one, so all of it can take
   a second longer. With soft flashes the picture neither turns grey nor shakes.
 - The generator is also stirred with the hardware timer.
