@@ -3,7 +3,7 @@
 A homebrew Game Boy Color port of *Mother* (*EarthBound Beginnings*), built from
 your own legally acquired ROM.
 
-This directory holds only a converter and an engine. It contains no graphics,
+This repository holds only a converter and an engine. It contains no graphics,
 maps, text or music from the game; those are read from your ROM at build time.
 Don't share the ROMs it builds, or commit them (`.gitignore` blocks the usual
 file types).
