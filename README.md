@@ -8,6 +8,12 @@ maps, text or music from the game; those are read from your ROM at build time.
 Don't share the ROMs it builds, or commit them (`.gitignore` blocks the usual
 file types).
 
+**To just play, use the [builder page](https://mreveryday98.github.io/project-earthling-builder/):**
+drop your ROM on it and save the result. Nothing is uploaded or installed. What follows
+is for building it yourself.
+
+This is a fan project. It is not connected with, or endorsed by, Nintendo.
+
 ## Build
 
 Requires Python 3.9+ and [GBDK-2020](https://github.com/gbdk-2020/gbdk-2020/releases)
