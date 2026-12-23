@@ -126,10 +126,12 @@ class Machine:
             self.model.sector = self.model.sector_at(*start)
         self.switch_on()
 
-    def switch_on(self):
+    def switch_on(self, before=None):
         self.gb = PyBoy(self.path, window="null", cgb=True,
                         sound_emulated=self.sound)
         self.gb.set_emulation_speed(0)
+        if before:  # runs between the console's own program and the game
+            self.gb.hook_register(0, 0x100, before, self.gb)
         self.gb.tick(150, False)
 
     def press(self, key):
@@ -818,6 +820,36 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.slots(gb), ["Game 1", "Game 2", "Eve Lvl 1"])
         self.keys(gb, "down", "down", "right", "a")
         self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]), (there[0] - 16 & 255, there[1]))
+
+    def test_start_after_another_program(self):
+        """A flash cartridge's menu leaves all kinds of things behind."""
+        machine = self.start(fixture.build(), title=True, actors=True)
+        chooser, started = random.Random(1), []
+
+        def leave(gb):
+            if started:
+                return
+            started.append(True)
+            for bank in 0, 1:
+                gb.memory[bank, 0x8000:0xA000] = chooser.randbytes(0x2000)
+            for at in range(0xC000, 0xDF00):
+                gb.memory[at] = chooser.randrange(256)
+            for register in 0x42, 0x43, 0x45, 0x4A, 0x4B, 0x47, 0x48, 0x49, 0x05, 0x06:
+                gb.memory[0xFF00 + register] = chooser.randrange(256)
+            gb.memory[0xFF4F] = 1
+
+        def screens(gb):
+            pictures = []
+            for key in "a", "a", "a", "a", "right", "a":
+                self.keys(gb, key)
+                gb.tick(1, True)
+                pictures.append(gb.screen.image.convert("RGB").tobytes())
+            return pictures
+        usual = screens(machine.gb)
+        machine.gb.stop(save=False)
+        machine.switch_on(leave)
+        self.assertEqual(screens(machine.gb), usual)
+        self.assertTrue(started)
 
     def test_players_name(self):
         x, y = fixture.CLERK

@@ -60,8 +60,10 @@ def link(engine, pack):
     size, code = 0x8000, 0
     while size < len(rom):
         size, code = size * 2, code + 1
-    if code > 8:
-        raise ValueError("ROM exceeds the 8 MiB MBC5 limit")
+    # MBC5 allows 8 MiB, but banks from 256 on need a ninth bit that hardly any game used:
+    # an EZ-Flash Junior showed the wrong ones.
+    if code > 7:
+        raise ValueError("ROM exceeds 4 MiB, which not every flash cartridge can show")
     rom = rom.ljust(size, b"\xff")
     rom[0x148] = code
     check = 0

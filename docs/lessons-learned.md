@@ -322,6 +322,28 @@ Others:
 - If the display is off there is no VBlank interrupt, so music has to run from the timer.
   Let VBlank adjust the timer, so that both never fall together.
 
+### Flash cartridges
+
+A flash cartridge imitates the original's chips, and does it best for what many games used.
+
+- **Stay at or below 4 MB with MBC5.** Banks from 256 on need a ninth bit, written to
+  `$3000`. In another project of ours an EZ-Flash Junior showed the wrong half of an 8 MB
+  ROM: the player walked up a room and was in another dungeon. Every emulator was fine.
+  `pack.link` refuses to go beyond 4 MB.
+- Write the bank registers at `$0000`, `$2000`, `$3000` and `$4000` themselves, and enable
+  the save memory with exactly `$0A`. The EZ-Flash's own registers are at `$7F00`-`$7FFF`.
+- **Set `VBK` before the first write to VRAM**, and initialise all you read. A menu that
+  starts the game without a reset leaves everything as it was. We found that all text
+  became noise if the menu had left VRAM bank 1 mapped.
+- A save may reach the card only when the console is switched on again, so tell the player.
+- [ezgbkernel](https://github.com/ezflash-team/ezgbkernel) is the source of the EZ-Flash
+  Junior's menu, and [ezflashjr-fpga-re](https://github.com/nitro2k01/ezflashjr-fpga-re)
+  describes its chip.
+- To check all this without the cartridge, change the emulator: log all writes below
+  `$8000`, let it ignore or confuse the bank registers, fill all memory with junk at the
+  game's first instruction, and take the save memory's contents after each single write of
+  a save. Compare pictures, and break something on purpose to see that the check notices.
+
 ### Moving patterns behind pictures on the background layer
 
 Scrolling differently on each line is the usual trick, but it moves everything on the layer.
@@ -473,8 +495,8 @@ Eight agents did parts of the work besides the coordinator, at most three at onc
 
 ## Not known yet
 
-- The port hasn't run on a real Game Boy Color. The strict emulator found nothing wrong, but
-  that isn't proof.
+- The port hasn't run on a real Game Boy Color or a flash cartridge. The strict emulator
+  found nothing wrong, but that isn't proof.
 - Only one dump is supported. Other versions of the game will have other addresses. The
   decoders keep them in constants at the top of each file, so finding the new addresses
   is the work.

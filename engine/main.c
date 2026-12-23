@@ -32,6 +32,9 @@ static void fatal(const char *text) {
 }
 
 void main(void) {
+    // A flash cartridge's menu may leave another bank mapped than a console that was
+    // just switched on.
+    VBK_REG = VBK_BANK_0;
     screen_hide(0);
     if (_cpu != CGB_TYPE) fatal("GBC REQUIRED");
     cpu_fast();

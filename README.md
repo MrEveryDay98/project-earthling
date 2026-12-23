@@ -40,6 +40,16 @@ cartridge. Supported dump (hash of PRG+CHR, so header differences don't matter):
 
 The Famicom *Mother* ROM is not supported yet: its offsets have not been checked.
 
+### On an EZ-Flash Junior
+
+The game is written to suit this cartridge, but nobody has confirmed it on a real one yet.
+It is 1 MB, and saves are 8 KB. According to the source code of the cartridge's menu:
+
+- Saving in the game only fills the cartridge's memory. The menu copies it to the SD card
+  **the next time the console is switched on**: it shows `BACKUPSAVE`, and **A** makes the
+  copy. After **B**, the next start of the game brings back the older save from the card.
+- The save is found by the ROM's file name. Give a new build the same name as the old one.
+
 ### The web page
 
 `web/build.py` makes a page that builds the ROM in the browser, for people without

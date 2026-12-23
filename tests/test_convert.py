@@ -764,6 +764,12 @@ class PackTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             pack.link(bytes(engine), b"")
 
+    def test_refuses_more_than_four_megabytes(self):
+        engine, room = bytes(pack.PACK_BANK * pack.BANK), 256 - pack.PACK_BANK
+        self.assertEqual(len(pack.link(engine, bytes(room * pack.BANK))), 4 << 20)
+        with self.assertRaises(ValueError):
+            pack.link(engine, bytes((room + 1) * pack.BANK))
+
 
 if __name__ == "__main__":
     unittest.main()
