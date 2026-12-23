@@ -717,9 +717,14 @@ class EngineTest(unittest.TestCase):
             gb = switch(gb)
         everyone = ["Eve Lvl 1", "Al Lvl 1", "Bo Lvl 1"]
         self.assertEqual(self.slots(gb), everyone)
-        self.keys(gb, "right", "a")  # there is no room for a copy
-        self.assertEqual(self.slots(gb), everyone)
-        self.assertEqual(self.whole_row(gb, 14).strip(), "")
+        for answer in (("a",), ("b",)):  # a copy onto a used one: "no" comes first
+            self.keys(gb, "right", "a")
+            self.assertEqual(self.whole_row(gb, 14)[5:14], "To which?")
+            self.assertEqual(self.whole_row(gb, 5)[1:10], text.char(0xFF) + "Continue")
+            self.keys(gb, "down", "a")
+            self.assertEqual(self.whole_row(gb, 14)[3:14], "Replace it?")
+            self.keys(gb, *answer)
+            self.assertEqual(self.slots(gb), everyone)
         for answer in (("a",), ("b",)):  # "no" comes first
             self.keys(gb, "down", "down", "right", "right", "a")
             self.assertEqual(self.whole_row(gb, 14)[3:12], "Erase it?")
@@ -730,7 +735,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.slots(gb), ["Eve Lvl 1", "Game 2", "Bo Lvl 1"])
         self.keys(gb, "down", "down", "right", "a", "b")  # the third one's copy, given up
         self.assertEqual(self.slots(gb), ["Eve Lvl 1", "Game 2", "Bo Lvl 1"])
-        self.keys(gb, "right", "a")
+        self.keys(gb, "right", "a", "down")
         self.assertEqual(self.whole_row(gb, 14)[5:14], "To which?")
         self.assertEqual(self.whole_row(gb, 5)[1:10], text.char(0xFF) + "Start up")
         self.keys(gb, "a")
@@ -751,6 +756,8 @@ class EngineTest(unittest.TestCase):
             machine.switch_on()
             gb = machine.gb
             self.keys(gb, "a", "a", "a")
+        self.keys(gb, "right", "a", "a", "left", "a")  # the first one replaces the second
+        self.assertEqual(self.slots(switch(gb)), ["Eve Lvl 1", "Eve Lvl 1", "Bo Lvl 1"])
 
     def test_players_name(self):
         x, y = fixture.CLERK

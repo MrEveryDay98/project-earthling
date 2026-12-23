@@ -479,11 +479,9 @@ static void point(uint8_t slot, uint8_t option, uint8_t character) {
     set_win_tile_xy(option == ERASE ? 8 : 1, SLOT_ROW(slot) + (option ? 2 : 1), character);
 }
 
-// Returns the empty slot that the player picks, or NONE.
-static uint8_t pick_empty(void) {
-    uint8_t slot = 0, i, keys;
-    while (used[slot])
-        if (++slot == SLOTS) return NONE;
+// Returns the slot that the player picks for a copy of this one, or NONE.
+static uint8_t pick_other(uint8_t from) {
+    uint8_t slot = from == 0, i, keys;
     box(3, QUESTION_ROW, 14, 3);
     label(5, QUESTION_ROW + 1, "To which" QUESTION);
     while (1) {
@@ -493,21 +491,21 @@ static uint8_t pick_empty(void) {
         if (keys & (J_A | J_START)) return slot;
         if (keys & J_B) return NONE;
         if (!(keys & (J_UP | J_DOWN))) continue;
-        point(slot, CONTINUE, SPACE);
         i = slot;
         do {
             i += keys & J_UP ? -1 : 1;
-        } while (i < SLOTS && used[i]);
+        } while (i == from);
         if (i >= SLOTS) continue;
+        point(slot, CONTINUE, SPACE);
         slot = i;
         sound_play(SOUND_MOVE);
     }
 }
 
-static uint8_t agree(void) {
+static uint8_t agree(const char *question) {
     uint8_t yes = 0, keys;
     box(1, QUESTION_ROW, 18, 4);
-    label(3, QUESTION_ROW + 1, "Erase it" QUESTION);
+    label(3, QUESTION_ROW + 1, question);
     label(5, QUESTION_ROW + 2, "Yes");
     label(12, QUESTION_ROW + 2, "No");
     while (1) {
@@ -539,10 +537,10 @@ static uint8_t choose_slot(void) {
             sound_play(SOUND_PRESS);
             if (option == CONTINUE) break;
             if (option == ERASE) {
-                if (agree()) state_erase(slot);
+                if (agree("Erase it" QUESTION)) state_erase(slot);
             } else {
-                to = pick_empty();
-                if (to != NONE) {
+                to = pick_other(slot);
+                if (to != NONE && (!used[to] || agree("Replace it" QUESTION))) {
                     state_load(slot);
                     state_slot = to;
                     state_save();

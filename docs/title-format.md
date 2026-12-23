@@ -37,8 +37,9 @@ The title leads to three boxes, one per slot. The texts are in the block copied 
 
 - A used slot shows the name and level of character 1, and offers to continue, copy or
   erase. An empty one starts a new game, which is later saved there.
-- Copying asks for an empty slot, chosen with up and down; B gives up. Erasing asks
-  "yes" or "no", with "yes" first.
+- Copying asks for one of the other two slots, chosen with up and down; B gives up. If it
+  is used, it asks whether that game may vanish. Erasing asks the same. "Yes" comes
+  first, and B does nothing there.
 - The slots are 768 bytes each at `$7700`, `$7A00` and `$7D00`, the running game at
   `$7400`. The byte at +2 is 0xB0 plus the slot's number, and the one at +3 is 0 in an
   erased slot.
@@ -107,7 +108,9 @@ and `engine/picture.c` show them.
 - Nothing is scaled. The rows between logo and notice are fewer, and the line on the
   credits screens ends sooner.
 - A, B and START all skip a screen, and the pictures change without fading.
-- "Erase" starts on "no". A slot needs two lines, as the three options don't fit in one.
+- Both questions about losing a game start on "no", and B means "no". With the slots,
+  START works like A, and afterwards the cursor stays where it was instead of going to
+  the first one. A slot needs two lines, as the three options don't fit in one.
 - Each game is stored twice, with a checksum: 6 x 711 of the cartridge's 8192 bytes.
 - The texts are wrapped again to 18 columns, and START skips them.
 - The map is larger than the screen. It opens around the marker, and the D-pad moves it.
@@ -122,8 +125,10 @@ and `engine/picture.c` show them.
   original's marker, which was off in the port at that moment.
 - On the naming screen, 1665 random button presses in 7 runs gave the same question,
   entry and place in it after each press. The last page was only compared by eye.
-- The screen with the slots was compared by eye. An automated test fills all three,
-  copies, erases and plays on.
+- The screen with the slots was compared by eye. Copying to an empty or a used slot and
+  erasing were compared from every slot with one, two and three different games, with
+  either answer: the same sounds, and the same game in each slot afterwards, 38 of 38. An
+  automated test fills all three, copies, erases and plays on.
 - The marker was compared at 16 random places, 9 in area 1 and 7 in area 2: the same
   pixel in all of them. In 5 places in four other areas the original shows no map; the
   port does the same in the 3 of them that were tried.

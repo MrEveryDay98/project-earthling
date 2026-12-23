@@ -337,8 +337,8 @@ over 400 frames each. Doors to 18 different songs, the first room and two enemy
 groups for each battle song were checked in the emulator.
 
 When sounds are requested was logged in the source game and in the port, in menus,
-texts, gifts, scripts, the naming screen and battles, including the final one. Copying and
-erasing saved games were not compared. Not established: what `$6707` counts (probably the
+texts, gifts, scripts, the naming screen, battles, including the final one, and while
+copying and erasing saved games. Not established: what `$6707` counts (probably the
 party).
 
 The Game Boy player was compared with the same prediction for all 52 songs, through
