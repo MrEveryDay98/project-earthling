@@ -4,7 +4,8 @@ from typing import NamedTuple
 
 from .world import u16
 
-ITEMS, COUNT = 0x1800, 128
+# 128 items, then destinations and other things that shops sell the same way.
+ITEMS, COUNT = 0x1800, 184
 NAME_LENGTH = 11
 RECORD = 16  # bytes per item in the engine's table
 

@@ -246,7 +246,7 @@ no text.
 
 ### Items
 
-128 entries of 8 bytes at PRG 0x1800, decoded by `items.py`: u16 name address
+184 entries of 8 bytes at PRG 0x1800, decoded by `items.py`: u16 name address
 (PRG bank 0 at 0x8000, ended by 0, at most 11 characters), flags, three bytes
 used in battle and by the item's effect, u16 price. Flag bit 7 marks items that
 cannot be sold.

@@ -226,6 +226,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.answer(gb, "a"), [
             cursor + "Rope" + " " * 10 + "120", " Kite" + " " * 11 + "90", "", ""])
         self.assertEqual(self.border(gb), "$200")
+        self.assertEqual(self.border(gb, 6), "")  # shown once
         self.assertEqual(self.answer(gb, "down", "a"), ["I count 90.", "", "", ""])
         self.assertIsNone(self.answer(gb, "a"))
 
@@ -247,6 +248,36 @@ class EngineTest(unittest.TestCase):
         self.answer(machine.gb, "up", "a")
         self.assertEqual(self.border(machine.gb), "$200")
 
+    def test_bank_and_storage(self):
+        x, y = fixture.TELLER
+        gb = self.start(fixture.build(), actors=True, start=(x, y + 1)).gb
+        cursor = text.char(0xFF)
+        self.answer(gb, "up")
+        self.assertEqual(self.answer(gb, "a")[1], " $0000")
+        self.assertEqual(self.border(gb), "$200")
+        amount = self.answer(gb, "right", "up", "right", *["up"] * 5)
+        self.assertEqual(amount[1], " $0150")
+        self.assertEqual(self.answer(gb, "a")[1], " $0000")  # deposited
+        self.assertEqual(self.border(gb), "$50")
+        self.assertEqual(self.answer(gb, "right", "up", "right", "down", "down")[1], " $0180")
+        self.answer(gb, "down", "down", "down", "down", "down", "down")
+        self.assertEqual(self.answer(gb, "a"), [cursor + "Name", "", "", ""])
+        self.assertEqual(self.border(gb), "$170")
+        self.assertEqual("".join(map(text.char, gb.memory[0, 0x9CE1:0x9CF3])).rstrip(),
+                         "I count 120.")  # still readable below the menu
+        self.assertEqual(self.answer(gb, "a"), [cursor + "Kite", "", "", ""])  # storage
+        self.assertEqual(self.answer(gb, "a"), [cursor + "Kite", "", "", ""])  # bag
+        self.assertEqual(self.answer(gb, "a"), ["I count 120.", "I count 90.", "", ""])
+        self.assertIsNone(self.answer(gb, "a"))
+
+        self.answer(gb, "a", "a")  # deposit nothing
+        self.assertEqual(self.answer(gb, "right", "down")[1], " $0900")
+        self.assertEqual(self.answer(gb, "a")[0], "Oh well.")  # only 30 left
+        self.assertEqual(self.border(gb), "$370")
+        self.assertIsNone(self.answer(gb, "a"))
+        self.answer(gb, "a")
+        self.assertEqual(self.answer(gb, "b")[0], "Oh well.")
+
     def test_trigger_inside_a_wall(self):
         x, y = fixture.TRIGGER
         gb = self.start(fixture.build(), actors=True, start=(x, y - 1)).gb
@@ -264,9 +295,9 @@ class EngineTest(unittest.TestCase):
         self.assertEqual({r[19] for r in rows[1:5]}, {0xDF})
         return ["".join(map(text.char, r[1:19])).rstrip() for r in rows[1:5]]
 
-    def border(self, gb):
-        """Text in the window's top border, where the cash goes."""
-        row = map(text.char, gb.memory[0, 0x9C01:0x9C13])
+    def border(self, gb, y=0):
+        """Text in the top border of the window's box at row y."""
+        row = map(text.char, gb.memory[0, 0x9C01 + y * 32:0x9C13 + y * 32])
         return "".join(c for c in row if c < "\x7f")
 
     def test_dialogue(self):

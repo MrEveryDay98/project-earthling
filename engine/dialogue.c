@@ -112,15 +112,15 @@ static void put_number(uint32_t value) {
     while (n) put(digits[--n]);
 }
 
-static void draw_cash(uint8_t y) {
+static void draw_cash(void) { // on the top box only
     uint8_t x = COLUMNS;
     uint16_t value = state.cash;
-    fill_win_rect(COLUMNS - 6, y, 7, 1, BORDER_TOP);
+    fill_win_rect(COLUMNS - 6, 0, 7, 1, BORDER_TOP);
     do {
-        set_win_tile_xy(x--, y, CHAR_ZERO + (uint8_t)(value % 10));
+        set_win_tile_xy(x--, 0, CHAR_ZERO + (uint8_t)(value % 10));
         value /= 10;
     } while (value);
-    set_win_tile_xy(x, y, CHAR_DOLLAR);
+    set_win_tile_xy(x, 0, CHAR_DOLLAR);
 }
 
 static void draw_frame(uint8_t y) {
@@ -135,7 +135,7 @@ static void draw_frame(uint8_t y) {
     set_win_tile_xy(COLUMNS + 1, y, BORDER_TOP_RIGHT);
     set_win_tile_xy(0, y + ROWS + 1, BORDER_BOTTOM_LEFT);
     set_win_tile_xy(COLUMNS + 1, y + ROWS + 1, BORDER_BOTTOM_RIGHT);
-    if (cash_shown) draw_cash(y);
+    if (cash_shown && !y) draw_cash();
 }
 
 // Shows this many of the window layer's rows, at the bottom of the screen.
@@ -172,7 +172,7 @@ static void open(void) {
 void dialogue_show_cash(void) {
     if (!is_open) open();
     cash_shown = 1;
-    draw_cash(top);
+    draw_cash();
 }
 
 void dialogue_open_menu(void) {
