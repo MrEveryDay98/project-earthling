@@ -322,12 +322,47 @@ Others:
 - If the display is off there is no VBlank interrupt, so music has to run from the timer.
   Let VBlank adjust the timer, so that both never fall together.
 
+### Moving patterns behind pictures on the background layer
+
+Scrolling differently on each line is the usual trick, but it moves everything on the layer.
+If the pattern repeats, animate its tiles instead: draw all frames when building, and let the
+VBlank interrupt copy one with the DMA. A pattern of 16x32 pixels is 128 bytes per frame, so
+32 frames take 4 KiB, and the CPU hardly notices.
+
+Where it meets a picture, look for tiles that don't use all of their colours: with a palette
+of their own they have room for the pattern. That was about 80% of the area around the
+enemies here. For the rest, put only the pattern into the tile, leave the picture's shape
+black, and lay a sprite with the picture's own tile over it. No art has to change. Leaving
+those tiles black instead looked like a mistake to the player at once.
+
+- Give the pattern one colour only, number 1, and the picture 2 and 3. Then only one of the
+  two bit planes ever changes, and drawing a tile is 8 times "pattern AND mask OR picture",
+  about 175 cycles. A second, darker colour in the pattern would stop at each picture.
+- Leave an outline of one pixel, or the pattern creeps into every gap.
+- Sprites have holes where they are black. Whatever they cover must be black there too.
+- Count the sprites in each line when building, and drop those that matter least.
+- Check it by machine: take each picture with and without the pattern. All of the picture's
+  pixels have to be the same, and nothing may be black that the pattern should reach. That
+  found what looking at 160 small pictures had missed.
+
+Buffers of this size fit into WRAM bank 2. The stack is in bank 1, so the code that uses them
+can't call, push or be interrupted while bank 2 is there.
+
+An interrupt that maps a bank, changes `VBK` or uses the DMA must put back what it found, and
+nothing else may be setting up a DMA meanwhile.
+
 ### Saved games
 
 Keep the whole state in one `struct`, and save it with a magic word, a version and a
 checksum, twice, so that switching off while saving can't ruin it. Enable the save memory
 only while using it. Raise the version whenever the struct changes. In a hobby project,
 refusing old saves is fine during development. Tell the player when it happens.
+
+Once people play, avoid it: a new setting can share a byte with an old one whose values are
+small, so that old saves read as "off". Test with a file that the last version wrote.
+
+With more places than saves, one copy of each is as safe as two: write the new one to a free
+place, its magic word last, then erase the old one.
 
 ## Testing the port
 

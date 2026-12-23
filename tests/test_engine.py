@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 
 from earthling import __main__ as cli
-from earthling import convert, ending, gfx, ines, pack, party, text, world
+from earthling import (backgrounds, battle, convert, ending, gfx, ines, pack, party, text,
+                       world)
 from tests import fights, finale, fixture
 
 try:
@@ -392,9 +393,9 @@ class EngineTest(unittest.TestCase):
         cursor = text.char(0xFF)
         self.answer(gb, "left")
         self.answer(gb, "start")
-        self.assertEqual(self.rows(gb, 1, 5), [
-            cursor + "Goods", " PSI", " State", " Check", " Setup"])
-        self.assertEqual(self.rows(gb, 8, 1), [" Name      15   5"])
+        self.assertEqual(self.rows(gb, 1, 6), [
+            cursor + "Goods", " PSI", " State", " Check", " Setup", " Quick save"])
+        self.assertEqual(self.rows(gb, 9, 1), [" Name      15   5"])
         self.answer(gb, "a")
         self.assertEqual(self.rows(gb, 1, 8), [
             cursor + "Soup", " Stick", " Club", " Whistle", " Feather", "", "", ""])
@@ -464,20 +465,23 @@ class EngineTest(unittest.TestCase):
 
     def setup_page(self, gb):
         rows = self.rows(gb, 1, 16)
-        self.assertEqual((rows[0], rows[3], rows[7], rows[11]),
-                         ("Setup", "B button", "SELECT button", "Message speed"))
+        self.assertEqual((rows[0], rows[3], rows[6], rows[9], rows[12]),
+                         ("Setup", "B button", "SELECT button", "Message speed",
+                          "Battle background"))
         return [rows[i].replace(text.char(0xFF), ">").replace(text.char(0x94), "o")
-                .replace(text.char(0x95), "*") for i in (4, 8, 12)]
+                .replace(text.char(0x95), "*") for i in (4, 7, 10, 13)]
 
     def test_setup(self):
         gb = self.start(fixture.build(), actors=True).gb
         self.keys(gb, "start", "up", "down", "down", "down", "down", "a")
         self.assertEqual(self.setup_page(gb), [
-            " oState oMap >*Run", " oState *Map  oRun", " o1 o2 *3 o4 o5"])
+            " oState oMap >*Run", " oState *Map  oRun", " o1 o2 *3 o4 o5",
+            " *Off oStill oMove"])
         self.keys(gb, "left", "left", "left", "a", "down", "a", "right", "right", "right", "a",
-                  "down", "right", "a", "down", "up", "right", "right", "a")
+                  "down", "right", "a", "down", "a", "right", "up", "right", "right", "a")
         self.assertEqual(self.setup_page(gb), [
-            " *State oMap  oRun", " oState oMap  *Run", " o1 o2 o3 o4>*5"])
+            " *State oMap  oRun", " oState oMap  *Run", " o1 o2 o3 o4>*5",
+            " oOff oStill *Move"])
         self.assertIsNone(self.answer(gb, "b", "b"))
         self.keys(gb, "b")
         self.assertEqual(self.rows(gb, 1, 2), ["Name     Level  1", "HP         15/ 40"])
@@ -691,7 +695,7 @@ class EngineTest(unittest.TestCase):
         self.keys(gb, "down", "a")
         self.assertEqual(gb.memory[0xFF42], ((y + 1) * 16 - 72) & 255)
         self.keys(gb, "start")
-        self.assertEqual(self.rows(gb, 8, 1)[0].split()[0], "Eve")
+        self.assertEqual(self.rows(gb, 9, 1)[0].split()[0], "Eve")
         gb.stop(save=False)
         machine.switch_on()
         self.keys(machine.gb, "a", "a", "a", "a")
@@ -761,6 +765,59 @@ class EngineTest(unittest.TestCase):
             self.keys(gb, "a", "a", "a")
         self.keys(gb, "right", "a", "a", "left", "a")  # the first one replaces the second
         self.assertEqual(self.slots(switch(gb)), ["Eve Lvl 1", "Eve Lvl 1", "Bo Lvl 1"])
+
+    def test_quick_save(self):
+        x, y = fixture.SHOP
+        machine = self.start(fixture.build(), title=True, actors=True, start=(x, y + 1))
+        up, menu = text.char(0xFF), ("start", *["down"] * 5, "a")
+
+        def switch(gb):
+            gb.stop(save=True)
+            machine.switch_on()
+            self.keys(machine.gb, "a", "a", "a")
+            return machine.gb
+
+        def options(gb, slot=0):
+            return [self.whole_row(gb, slot * 4 + i)[1:18].rstrip() for i in (1, 2)]
+        gb = machine.gb
+        self.keys(gb, "a", "a", "a", "a")
+        self.name_everybody(gb, "Eve", "Bea", "Cy", "Dan", "Leek")
+        self.keys(gb, "a", "start", "left", *menu)
+        self.assertEqual(self.rows(gb, 9, 1), ["The game is saved."])
+        self.assertIsNone(self.answer(gb, "a"))
+        self.answer(gb, "right")
+        there = gb.memory[0xFF43], gb.memory[0xFF42]
+        # Without another save, Continue goes on from there.
+        gb = switch(gb)
+        self.assertEqual(self.slots(gb), ["Eve Lvl 1", "Game 2", "Game 3"])
+        self.assertEqual(options(gb), [up + "Continue", " Copy   Erase"])
+        self.keys(gb, "a")
+        self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]), (there[0] - 16 & 255, there[1]))
+        self.keys(gb, "right", "up", "a")
+        self.assertEqual(self.border(gb), "$200")
+        self.keys(gb, "down", "a", "a")  # buys, and the shop saves
+        for _ in range(7):  # more often than there are places
+            self.keys(gb, *menu, "a", "left", *menu, "a", "right")
+        gb = switch(gb)
+        self.assertEqual(options(gb), [up + "Continue  Quick", " Copy   Erase"])
+        self.keys(gb, "a")
+        self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]), there)
+        gb = switch(gb)
+        self.keys(gb, "right")
+        self.assertEqual(options(gb), [" Continue " + up + "Quick", " Copy   Erase"])
+        self.keys(gb, "a")
+        self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]), (there[0] - 16 & 255, there[1]))
+        # Copies have both, and erasing takes both away.
+        gb = switch(gb)
+        self.keys(gb, "down", "a", "down", "a")
+        self.assertEqual(self.slots(gb), ["Eve Lvl 1", "Game 2", "Eve Lvl 1"])
+        self.assertEqual(options(gb, 2), [" Continue  Quick", " Copy   Erase"])
+        self.keys(gb, "down", "right", "a", "left", "a")
+        self.assertEqual(self.slots(gb), ["Game 1", "Game 2", "Eve Lvl 1"])
+        gb = switch(gb)
+        self.assertEqual(self.slots(gb), ["Game 1", "Game 2", "Eve Lvl 1"])
+        self.keys(gb, "down", "down", "right", "a")
+        self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]), (there[0] - 16 & 255, there[1]))
 
     def test_players_name(self):
         x, y = fixture.CLERK
@@ -879,7 +936,7 @@ class EngineTest(unittest.TestCase):
         gb.tick(200, False)
         x, y = fixture.PLACES[5][1]
         self.assertAt(gb, (x, y - 23))
-        self.assertEqual(self.answer(gb, "start") and self.rows(gb, 8, 1)[0].split()[-1], "3")
+        self.assertEqual(self.answer(gb, "start") and self.rows(gb, 9, 1)[0].split()[-1], "3")
 
     def test_failed_teleport(self):
         soot = fixture.SOOT_TILES + 4 - 128
@@ -951,9 +1008,9 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(around, {middle, (middle[0], middle[1] - 1),
                                   (middle[0], middle[1] + 1), (middle[0] - 1, middle[1])})
 
-    def palettes(self, gb):
+    def palettes(self, gb, count=4):
         index, out = gb.memory[0xFF68], []
-        for i in range(32):
+        for i in range(count * 8):
             gb.memory[0xFF68] = i
             out.append(gb.memory[0xFF69])
         gb.memory[0xFF68] = index
@@ -1010,7 +1067,7 @@ class EngineTest(unittest.TestCase):
         for button, night in ((None, 90 + 216), ("b", 90 + 30)):
             gb = self.start(rom, actors=True, start=(x, y + 1)).gb
             self.answer(gb, "up", "start")
-            self.assertEqual(self.rows(gb, 8, 1), [" Name      15   5"])
+            self.assertEqual(self.rows(gb, 9, 1), [" Name      15   5"])
             self.answer(gb, "b")
             gb.button("a", 4)
             dark = longest = 0
@@ -1024,7 +1081,7 @@ class EngineTest(unittest.TestCase):
             self.assertAlmostEqual(longest, night, delta=45)
             self.assertAt(gb, fixture.WARP_TO)
             self.answer(gb, "start")
-            self.assertEqual(self.rows(gb, 8, 1), [" Name      40   9"])
+            self.assertEqual(self.rows(gb, 9, 1), [" Name      40   9"])
 
     def test_large_member(self):
         x, y = fixture.GIANT
@@ -1312,6 +1369,90 @@ class EngineTest(unittest.TestCase):
         gb.tick(60, False)
         self.assertEqual(self.palettes(gb), before)
         self.assertEqual(len(self.sprites(gb)), len(world))  # one of them wanders
+
+    def test_backgrounds(self):
+        rom = fights.with_statue(fixture.build(), fights.BLOBS)
+        table, *frames = backgrounds.assets(rom)
+        number, colour = struct.unpack_from("<BH", table, fights.BLOBS * backgrounds.GROUP_SIZE)
+        for choice in (1, 2):
+            gb = self.start(rom, actors=True).gb
+            self.keys(gb, "start", *["down"] * 4, "a", "up", "left", "left",
+                      *["right"] * choice, "a", "b", "b",
+                      "left")
+            before = self.palettes(gb)
+            gb.button("a", 4)
+            self.battle(gb)
+            tones = [struct.unpack_from("<4H", self.palettes(gb, 8), i * 8) for i in range(8)]
+            self.assertEqual(tones[backgrounds.PATTERN_PALETTE][:2], (0, colour))
+            seen = set()
+            for _ in range(backgrounds.FRAMES * 3 if choice == 2 else 3):
+                gb.tick(1, False)
+                tiles = bytes(gb.memory[0, 0x9000:0x9080])
+                self.assertIn(tiles, {
+                    frames[number // 4][(number % 4 * 32 + i) * 128:][:128] for i in range(32)})
+                seen.add(tiles)
+            self.assertEqual(len(seen), 32 if choice == 2 else 1)
+
+            count = f"I count {fights.NEXT_LEVEL - 2 * fights.BLOB_EXPERIENCE}."
+            seen = []
+            for _ in range(8):
+                if "Blob B melts." in seen:
+                    break
+                gb.tick(20, False)  # until the menu listens
+                seen = self.battle(gb, "a", "a", ends=count)
+            for _ in range(8):
+                if count in seen:
+                    break
+                seen = self.battle(gb, ends=count)
+            self.assertIn(count, seen)
+            gb.tick(60, False)
+            self.assertIsNone(self.answer(gb, "a"))
+            self.assertEqual(self.palettes(gb), before)
+            tiles = bytes(gb.memory[0, 0x9000:0x9080])
+            gb.tick(10, False)
+            self.assertEqual(bytes(gb.memory[0, 0x9000:0x9080]), tiles)  # it has ended
+
+    def test_edges_of_enemies(self):
+        rom = fights.with_statue(fights.with_wide_blobs(fixture.build()), fights.BLOBS)
+        found = backgrounds.edges(rom.chr[fights.CHR_BANK * 0x400:][:0x400],
+                                  [bytes(range(i, i + 8)) for i in (0, 8, 16)])
+        self.assertIn({1, 2, 3}, [edge.colours for edge in found.values()])
+        height, width = 9 * 8, 160
+        pictures = []
+        for choice in range(3):
+            gb = self.start(rom, actors=True).gb
+            self.keys(gb, "start", *["down"] * 4, "a", "up", "left", "left",
+                      *["right"] * choice, "a", "b", "b", "left")
+            gb.button("a", 4)
+            self.battle(gb)
+            gb.tick(5 * choice + 3, True)
+            image = gb.screen.image.convert("RGB")
+            pictures.append([[image.getpixel((x, y)) for x in range(width)] for y in range(height)])
+        black = 0, 0, 0
+        blank = {c for row in pictures[0][:8] for c in row}  # the font's space isn't black
+        pictures[0] = [[black if c in blank else c for c in row] for row in pictures[0]]
+        enemies = {(x, y) for y in range(height) for x in range(width)
+                   if pictures[0][y][x] != black}
+        near = {(x + dx, y + dy) for x, y in enemies for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+        outside, todo = set(), [(0, 0)]
+        while todo:
+            x, y = at = todo.pop()
+            if at in outside or at in near or not (0 <= x < width and 0 <= y < height):
+                continue
+            outside.add(at)
+            todo += (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)
+        self.assertGreater(width * height - len(outside | near), 50)  # there are holes
+        for rows in pictures[1:]:
+            tone = next(c for row in rows[:8] for c in row if c != black)
+            for y in range(height):
+                for x in range(width):
+                    if (x, y) in outside:
+                        self.assertIn(rows[y][x], (black, tone))
+                    else:
+                        self.assertEqual(rows[y][x], pictures[0][y][x], (x, y))
+            lit = sum(rows[y][x] == tone for x, y in outside & {
+                (x + dx, y + dy) for x, y in near for dx in range(-3, 4) for dy in range(-3, 4)})
+            self.assertGreater(lit, 50)  # also close to them
 
     def test_soft_flash(self):
         x, y = fixture.WARPER

@@ -1,6 +1,7 @@
 // Battles. The rules follow docs/battle-format.md; data from earthling/fights.py.
 #ifndef BATTLE_H
 #define BATTLE_H
+#include <gb/cgb.h>
 #include <gb/gb.h>
 
 #include "pack.h"
@@ -145,7 +146,7 @@ uint8_t battle_choose(void) BANKED;
 // battle_screen.c, bank 10
 extern group_t battle_group;
 void battle_say(uint8_t message) BANKED;
-void battle_open(void) BANKED;
+void battle_open(uint8_t number) BANKED; // of the battle
 void battle_draw(void) BANKED; // the enemies that are present
 void battle_status(void) BANKED; // names, HP and PP
 void battle_close(void) BANKED; // the picture of the world
@@ -163,6 +164,7 @@ void battle_name(uint8_t slot, uint8_t *to); // ends in a zero
 void battle_point(uint8_t slot); // NOBODY: takes the arrow away
 void battle_write_number(uint8_t *end, uint32_t value); // end: the last digit
 void battle_clear(void); // empties the window
+palette_color_t battle_dim(palette_color_t colour, uint8_t strength); // of 32
 void battle_wait(uint8_t frames) BANKED; // or a button
 
 #endif

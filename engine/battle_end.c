@@ -5,6 +5,7 @@
 #include <gb/cgb.h>
 
 #include "actors.h"
+#include "background.h"
 #include "ending.h"
 #include "motion.h"
 #include "music.h"
@@ -209,10 +210,10 @@ static void lose(void) {
 typedef struct {
     uint16_t x, y;
     uint8_t facing, song;
-} place_t;
+} destination_t;
 
 static void go_back(uint8_t story) {
-    place_t place;
+    destination_t place;
     pack_read(ASSET_RULES, 0, RULES_DEFEAT + (story ? sizeof(place) : 0), &place, sizeof(place));
     motion_ride(ON_FOOT, 0);
     world_music(place.song);
@@ -234,7 +235,7 @@ uint8_t battle_run(uint8_t number, uint8_t scripted) BANKED {
     if (battle.kind == KIND_FINAL) ship_rise();
     music_play(battle_group.song);
     battle_close();
-    battle_open();
+    battle_open(number);
     battle_fight();
     battle.automatic = 0;
     lost = battle.result >= LOST_STORY;
@@ -246,6 +247,7 @@ uint8_t battle_run(uint8_t number, uint8_t scripted) BANKED {
     line_up();
     battle_wait(LAST_FRAMES);
     dialogue_close();
+    background_motion = 0;
     screen_hide(0);
     if (!lost && battle.kind >= KIND_FINAL) {
         ship_sink();

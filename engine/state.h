@@ -58,14 +58,18 @@ typedef struct {
     uint32_t earned; // in battles since the last report
     uint16_t home_x, home_y; // where the party last reported
     uint8_t home_facing, home_song;
-    uint8_t setup[3]; // see below
+    // Choices of the player: what B and SELECT do on the map, how long battles show
+    // their messages, from 0 (short) to SPEEDS - 1, and what is behind the enemies.
+    // Saves from before the backgrounds have 0 there.
+    uint8_t buttons[2];
+    uint8_t speed : 4;
+    uint8_t backgrounds : 4;
 } state_t;
 
-// Indexes of state.setup: what B and SELECT do on the map, and how long battles
-// show their messages, from 0 (short) to SPEEDS - 1.
-enum { SETUP_B, SETUP_SELECT, SETUP_SPEED };
+enum { BUTTON_B, BUTTON_SELECT };
 enum { BUTTON_STATE, BUTTON_MAP, BUTTON_RUN, BUTTON_NONE };
 #define SPEEDS 5
+enum { BACKGROUND_OFF, BACKGROUND_STILL, BACKGROUND_MOVES };
 
 extern state_t state;
 
@@ -79,11 +83,15 @@ uint8_t gift_flag(uint16_t flag);
 #define SLOTS 3
 extern uint8_t state_slot; // where state_save() puts the game
 
-void state_new(void);
-void state_set_home(void); // here, and nothing has been earned since
-void state_save(void);
+// saves.c, bank 12
+void state_new(void) BANKED;
+void state_set_home(void) BANKED; // here, and nothing has been earned since
+void state_save(void) BANKED;
 // Returns 0, leaving the state alone, if the slot is empty.
-uint8_t state_load(uint8_t slot);
-void state_erase(uint8_t slot);
+uint8_t state_load(uint8_t slot) BANKED;
+// Besides its saved game, each slot may have one that the player made on the way.
+void state_save_quick(void) BANKED;
+uint8_t state_load_quick(uint8_t slot) BANKED;
+void state_erase(uint8_t slot) BANKED; // both
 
 #endif

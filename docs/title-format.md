@@ -44,6 +44,12 @@ The title leads to three boxes, one per slot. The texts are in the block copied 
   `$7400`. The byte at +2 is 0xB0 plus the slot's number, and the one at +3 is 0 in an
   erased slot.
 
+In the port, a slot can also have a quick save (see [menu-format.md](menu-format.md)). If
+it has both, "Quick" is beside "Continue"; if it only has that one, "Continue" takes it.
+Copying and erasing apply to both. The cartridge has 8 KiB: two copies of each save, then
+five places that the three quick saves share. A new one goes to a free place before the
+old one is erased, so that switching off in between loses nothing.
+
 ## Naming screen
 
 The code and its texts are copied from PRG 0x33800 to `$6000-$67FF`, and the windows

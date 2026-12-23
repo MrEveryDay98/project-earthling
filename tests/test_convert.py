@@ -2,7 +2,7 @@ import dataclasses
 import struct
 import unittest
 
-from earthling import (actors, battle, convert, cpu, dialogue, ending, gfx, ines, items, music,
+from earthling import (actors, backgrounds, battle, convert, cpu, dialogue, ending, gfx, ines, items, music,
                        objects, pack, party, ship, songs, sounds, text, title, world)
 from earthling import fights as fight_assets
 from tests import fights, finale, fixture
@@ -700,6 +700,49 @@ class EndingTest(unittest.TestCase):
                  struct.pack("<BH", ending.TEXT, finale.LONG))):
             with self.subTest(before), self.assertRaises(ValueError):
                 ending.ending(self.changed(before, after))
+
+
+class BackgroundTest(unittest.TestCase):
+    def test_motion_has_no_seam(self):
+        for number in range(len(backgrounds.BACKGROUNDS)):
+            pictures = [backgrounds.picture(number, i) for i in range(backgrounds.FRAMES + 1)]
+            self.assertEqual(pictures[0], pictures[-1])
+            self.assertEqual(len({str(p) for p in pictures[:-1]}), backgrounds.FRAMES, number)
+            self.assertIn(1, sum(pictures[0], []))
+
+    def test_tiles(self):
+        rows = [[0] * 16 for _ in range(32)]
+        rows[8][9] = rows[8][15] = 1
+        data = backgrounds.tiles(rows)
+        self.assertEqual(len(data), backgrounds.FRAME_SIZE)
+        self.assertEqual({i: b for i, b in enumerate(data) if b}, {48: 0x41})
+
+    def test_edges(self):
+        # One solid tile with a hole, amid empty ones; the right column is solid too.
+        solid = bytes((255, 255, 255, 0xE7, 0xE7, 255, 255, 255))
+        chr_bank = bytes(16) + solid + bytes(8) + bytes(16 * 3)
+        found = backgrounds.edges(chr_bank, [bytes((0, 2, 0)), bytes((3, 1, 4)), bytes(3)])
+        self.assertNotIn(1, found)  # the hole isn't outside
+        self.assertEqual(found[2].mask, (255,) * 7 + (0,))  # the outline
+        self.assertEqual(found[3].mask, (0xFE,) * 8)
+        self.assertEqual(found[0].mask, (0,) + (255,) * 6 + (0x7E,))  # what all three have
+        self.assertEqual(found[4].colours, frozenset())
+
+    def test_table(self):
+        rom = fixture.build()
+        table, *frames = backgrounds.assets(rom)
+        for blob in frames:  # the engine expects them at the start of a bank
+            self.assertEqual(len(blob), pack.BANK)
+        members = [m for m in battle.groups(rom.prg)[fights.BLOBS].members if m]
+        own = {battle.enemies(rom.prg)[m.enemy].palette for m in members}
+        extra = [b for b in table[fights.BLOBS * backgrounds.GROUP_SIZE + 3:][:5] if b]
+        places = [b >> 4 for b in extra]
+        self.assertEqual(len(set(places)), len(places))
+        self.assertFalse(set(places) & (own | {backgrounds.PATTERN_PALETTE,
+                                               backgrounds.DIALOGUE_PALETTE}))
+        for b in extra:
+            self.assertIn(b >> 2 & 3, own)
+            self.assertIn(b & 3, (1, 2, 3))
 
 
 class PackTest(unittest.TestCase):

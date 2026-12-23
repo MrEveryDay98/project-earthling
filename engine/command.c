@@ -746,12 +746,20 @@ static void check(void) {
 
 #define CHAR_RING 0x94 // and then the filled one
 
-static const char *const settings[] = {"B button", "SELECT button", "Message speed"};
+enum { SET_B, SET_SELECT, SET_SPEED, SET_BACKGROUND, SETTINGS };
+static const char *const settings[SETTINGS] = {
+    "B button", "SELECT button", "Message speed", "Battle background"};
 static const char *const functions[] = {"State", "Map", "Run"};
 static const uint8_t function_columns[] = {0, 7, 13};
+static const char *const pictures[] = {"Off", "Still", "Move"};
+static const uint8_t picture_columns[] = {0, 5, 12};
 
 static void setup(void) {
-    uint8_t keys = 0, line = 0, at = state.setup[0], i, y, count;
+    uint8_t chosen[SETTINGS], keys = 0, line = 0, at, i, y, count;
+    chosen[SET_B] = at = state.buttons[BUTTON_B];
+    chosen[SET_SELECT] = state.buttons[BUTTON_SELECT];
+    chosen[SET_SPEED] = state.speed;
+    chosen[SET_BACKGROUND] = state.backgrounds;
     memset(row, CHAR_SPACE, sizeof(row));
     dialogue_open_page();
     menu_write(row, "Setup");
@@ -759,30 +767,52 @@ static void setup(void) {
     menu_write(row, "Press A to change.");
     draw_row(y);
     do {
-        if (keys & J_UP) line = line ? line - 1 : 2;
-        if (keys & J_DOWN) line = line == 2 ? 0 : line + 1;
-        count = line == SETUP_SPEED ? SPEEDS : BUTTON_NONE;
+        if (keys & J_UP) line = line ? line - 1 : SETTINGS - 1;
+        if (keys & J_DOWN) line = line == SETTINGS - 1 ? 0 : line + 1;
+        count = line == SET_SPEED ? SPEEDS : 3;
         if (at >= count) at = count - 1;
         if ((keys & J_LEFT) && at) at--;
         if ((keys & J_RIGHT) && at + 1 != count) at++;
-        if (keys & J_A) state.setup[line] = at;
+        if (keys & J_A) chosen[line] = at;
         if (keys & (J_UP | J_DOWN | J_LEFT | J_RIGHT)) sound_play(SOUND_MOVE);
         if (keys & J_A) sound_play(SOUND_PRESS);
-        for (y = 0; y != 3; y++) {
+        for (y = 0; y != SETTINGS; y++) {
             menu_write(row, settings[y]);
-            draw_row(3 + 4 * y);
-            count = y == SETUP_SPEED ? SPEEDS : BUTTON_NONE;
+            draw_row(3 + 3 * y);
+            count = y == SET_SPEED ? SPEEDS : 3;
             for (i = 0; i != count; i++) {
-                uint8_t *to = row + (y == SETUP_SPEED ? 3 * i : function_columns[i]);
+                uint8_t *to = row + (y == SET_SPEED ? 3 * i
+                    : y == SET_BACKGROUND ? picture_columns[i] : function_columns[i]);
                 *to++ = cursor_up[y == line && i == at];
-                *to++ = CHAR_RING + (i == state.setup[y]);
-                if (y == SETUP_SPEED) *to = CHAR_ZERO + 1 + i;
-                else menu_write(to, functions[i]);
+                *to++ = CHAR_RING + (i == chosen[y]);
+                if (y == SET_SPEED) *to = CHAR_ZERO + 1 + i;
+                else menu_write(to, y == SET_BACKGROUND ? pictures[i] : functions[i]);
             }
-            draw_row(4 + 4 * y);
+            draw_row(4 + 3 * y);
         }
         keys = menu_pressed();
     } while (!(keys & (J_B | J_START)));
+    state.buttons[BUTTON_B] = chosen[SET_B];
+    state.buttons[BUTTON_SELECT] = chosen[SET_SELECT];
+    state.speed = chosen[SET_SPEED];
+    state.backgrounds = chosen[SET_BACKGROUND];
+    sound_play(SOUND_PRESS);
+}
+
+static const char *const saved[] = {
+    "The game is saved.", "Pick Quick on the", "title screen to go", "on from here."};
+
+// The save that Continue uses stays as it is. What moves the party is not in the state,
+// but there is no menu until they are on foot and free.
+static void quick_save(void) {
+    uint8_t i;
+    world_store();
+    state_save_quick();
+    sound_play(SOUND_RECEIVE);
+    dialogue_clear();
+    for (i = 0; i != DIALOGUE_ROWS; i++) menu_write(dialogue_lines[i], saved[i]);
+    dialogue_draw_lines();
+    dialogue_wait();
     sound_play(SOUND_PRESS);
 }
 
@@ -802,8 +832,8 @@ void command_button(uint8_t what) BANKED {
     while (joypad()) vsync();
 }
 
-#define COMMANDS 5
-static const char *const commands[COMMANDS] = {"Goods", "PSI", "State", "Check", "Setup"};
+#define COMMANDS 6
+static const char *const commands[COMMANDS] = {"Goods", "PSI", "State", "Check", "Setup", "Quick save"};
 
 void command_menu(void) BANKED {
     uint8_t what, i = 0;
@@ -827,6 +857,10 @@ void command_menu(void) BANKED {
             menu_keep_open(COMMANDS);
         }
         if (i == 3) what = DO_CHECK;
+        if (i == 5) {
+            quick_save();
+            i = MENU_CANCEL;
+        }
     } while (what == DO_NOTHING && i != MENU_CANCEL);
     menu_keep_open(0);
     dialogue_close();

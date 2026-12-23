@@ -69,6 +69,16 @@ class TimingTest(unittest.TestCase):
         self.play(gb, "a", "a", "a", "a", "a", "start")
         self.check(seen, GBDK_COLOUR)
 
+    def test_background(self):
+        gb, seen = self.start(fights.with_statue(fixture.build(), fights.BLOBS))
+        self.play(gb, "start", *["down"] * 4, "a", "up", "right", "right", "a", "b", "b", "left")
+        gb.button("a", 4)
+        seen[DMA].clear()
+        gb.tick(900, False)
+        self.assertTrue(gb.memory[0xFF40] & 0x20)
+        self.play(gb, "a", "a", "a")
+        self.check(seen, DMA, GBDK_COLOUR)
+
     def test_battle(self):
         gb, seen = self.start(fights.with_statue(fixture.build(), fights.EASY_LAST))
         self.play(gb, "left")

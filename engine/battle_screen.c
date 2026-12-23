@@ -4,19 +4,19 @@
 #include <gb/cgb.h>
 #include <string.h>
 
+#include "background.h"
 #include "battle.h"
 #include "music.h"
 #include "screens.h"
 
 #define WIDTH DIALOGUE_COLUMNS
-#define PLACES 4
 #define COLUMNS 21 // on screen, if scrolled by half a tile
 #define ROWS 10
 #define MAX_ROWS 3 // members shown
 #define FLOOR 9 // enemies stand here if the party's box leaves room
 
 // A message stays at least this long.
-#define SHOWN_FRAMES ((uint8_t)(state.setup[SETUP_SPEED] << 4) + 1)
+#define SHOWN_FRAMES ((uint8_t)(state.speed << 4) + 1)
 
 #define BLANK CHAR_SPACE
 #define BORDER_TOP 0xDC
@@ -25,7 +25,6 @@
 // can use the first two of those as well.
 #define OVERLAY_CHR 0x78
 #define ARROW 127 // a tile no overlay uses
-#define ARROW_PALETTE 7
 #define SPRITE_COPIES 4 // sprite palettes from here on repeat the background's
 
 // Codes in the texts
@@ -47,19 +46,11 @@
 group_t battle_group;
 uint8_t battle_rows;
 
-typedef struct {
-    uint8_t x, y; // tiles
-    uint8_t rows, columns;
-    uint8_t tile; // the first of its CHR bank
-    uint8_t palette;
-    uint16_t shape; // offset of its tile numbers
-    uint8_t behind;
-} place_t;
-
 static asset_t data, texts;
 static place_t places[PLACES];
 static uint8_t hidden; // the place that blinks + 1
-static uint8_t sprites; // used so far
+static uint8_t sprites, rear; // the first and last that are free
+static uint8_t arrow_palette;
 static uint8_t tiles[COLUMNS], attributes[COLUMNS];
 static uint8_t colours[64];
 static uint8_t soft; // flashes, as chosen when the ROM was built
@@ -85,7 +76,7 @@ void battle_write_number(uint8_t *end, uint32_t value) {
 
 void battle_wait(uint8_t frames) BANKED {
     // B may still be held from running.
-    uint8_t keys = state.setup[SETUP_B] == BUTTON_RUN ? J_A : J_A | J_B;
+    uint8_t keys = state.buttons[BUTTON_B] == BUTTON_RUN ? J_A : J_A | J_B;
     for (; frames && !(joypad() & keys); frames--) vsync();
 }
 
@@ -132,25 +123,50 @@ static uint8_t is_shown(uint8_t place) {
     return fighters[FIRST_ENEMY + place].present && hidden != place + 1;
 }
 
-static void add_sprite(uint8_t x, uint8_t y, uint8_t tile, uint8_t attribute) {
-    OAM_item_t *item = shadow_OAM + sprites;
-    if (sprites == 40) return;
+static void put_sprite(uint8_t i, uint8_t x, uint8_t y, uint8_t tile, uint8_t attribute) {
+    OAM_item_t *item = shadow_OAM + i;
     item->y = y + DEVICE_SPRITE_PX_OFFSET_Y;
     item->x = x + DEVICE_SPRITE_PX_OFFSET_X;
     item->tile = tile;
     item->prop = attribute;
-    sprites++;
+}
+
+static void add_sprite(uint8_t x, uint8_t y, uint8_t tile, uint8_t attribute) {
+    if (sprites <= rear) put_sprite(sprites++, x, y, tile, attribute);
 }
 
 // Where enemies overlap, those in front use sprites.
 static void draw_enemy_row(const place_t *place, uint8_t y) {
-    uint8_t row = y - place->y, x, tile;
+    uint8_t row = y - place->y, x, tile, drawn, taken;
+    const uint8_t *cell;
     uint16_t from;
     if (row >= place->rows) return;
-    from = place->shape + (uint16_t)row * place->columns;
+    drawn = row * place->columns;
+    from = place->shape + drawn;
+    cell = place->cells + drawn;
     for (x = place->x; x != place->x + place->columns; x++) {
         tile = byte(from++) + place->tile;
-        if (attributes[x] != DIALOGUE_PALETTE) {
+        taken = attributes[x] & BKGF_BANK1;
+        if (background_on) {
+            drawn = *cell++;
+            if (drawn == CELL_EMPTY) continue;
+            if (!taken && tiles[x] >= BACKGROUND_EDGES) {
+                tiles[x] = background_cover(tiles[x], place - places, cell - place->cells - 1);
+                taken = 1;
+            }
+            if (drawn && !taken) {
+                tiles[x] = drawn;
+                drawn -= BACKGROUND_EDGES;
+                attributes[x] = background_palettes[drawn];
+                tile = background_sprites[drawn];
+                // Last, as others may be in front of it
+                if (tile && sprites <= rear)
+                    put_sprite(rear--, (x << 3) - battle_group.scroll, y << 3, tile,
+                               OAMF_BANK1 | SPRITE_COPIES + place->palette);
+                continue;
+            }
+        }
+        if (taken) {
             add_sprite((x << 3) - battle_group.scroll, y << 3, tile,
                        OAMF_BANK1 | SPRITE_COPIES + place->palette);
         } else {
@@ -176,11 +192,17 @@ static void draw_overlay(uint8_t i) {
 void battle_draw(void) BANKED {
     uint8_t y, i, pass;
     sprites = 1; // after the arrow
+    rear = 39;
     for (i = 0; i != PLACES; i++)
         if (is_shown(i)) draw_overlay(i);
     for (y = 0; y != ROWS; y++) {
-        memset(tiles, BLANK, sizeof(tiles));
-        memset(attributes, DIALOGUE_PALETTE, sizeof(attributes));
+        if (background_on) {
+            for (i = 0; i != COLUMNS; i++) tiles[i] = BACKGROUND_TILE(i, y);
+            memset(attributes, BACKGROUND_PALETTE, sizeof(attributes));
+        } else {
+            memset(tiles, BLANK, sizeof(tiles));
+            memset(attributes, DIALOGUE_PALETTE, sizeof(attributes));
+        }
         for (pass = 2; pass; pass--)
             for (i = 0; i != PLACES; i++)
                 if (is_shown(i) && places[i].behind == pass - 1) draw_enemy_row(places + i, y);
@@ -189,7 +211,7 @@ void battle_draw(void) BANKED {
         VBK_REG = VBK_TILES;
         set_bkg_tiles(0, y, COLUMNS, 1, tiles);
     }
-    for (i = sprites; i != 40; i++) shadow_OAM[i].y = 0;
+    for (i = sprites; i <= rear; i++) shadow_OAM[i].y = 0;
 }
 
 void battle_point(uint8_t slot) {
@@ -201,7 +223,7 @@ void battle_point(uint8_t slot) {
     shadow_OAM[0].x = (place->x << 3) + (place->columns << 2) - 4 - battle_group.scroll
         + DEVICE_SPRITE_PX_OFFSET_X;
     shadow_OAM[0].tile = ARROW;
-    shadow_OAM[0].prop = OAMF_BANK1 | ARROW_PALETTE;
+    shadow_OAM[0].prop = OAMF_BANK1 | arrow_palette;
     shadow_OAM[0].y = (y < 3 ? 0 : y - 3) + DEVICE_SPRITE_PX_OFFSET_Y;
 }
 
@@ -220,7 +242,7 @@ static void backdrop(palette_color_t colour) {
 // Soft flashes: up to a quarter of the colour comes and goes in so many steps.
 #define STRENGTH 8
 
-static palette_color_t dim(palette_color_t colour, uint8_t strength) {
+palette_color_t battle_dim(palette_color_t colour, uint8_t strength) {
     uint8_t red = (uint8_t)colour & 31, green = (uint8_t)(colour >> 5) & 31;
     uint8_t blue = (uint8_t)(colour >> 10);
     return RGB(red * strength >> 5, green * strength >> 5, blue * strength >> 5);
@@ -228,7 +250,7 @@ static palette_color_t dim(palette_color_t colour, uint8_t strength) {
 
 static void glow(palette_color_t colour, uint8_t step, uint8_t steps) {
     if (step > steps - step) step = steps - step;
-    backdrop(dim(colour, step < STRENGTH ? step : STRENGTH));
+    backdrop(battle_dim(colour, step < STRENGTH ? step : STRENGTH));
 }
 
 // The world goes: one white picture, then a black circle grows from the middle.
@@ -297,7 +319,8 @@ static const int8_t jolt[] = {3, 6, 2, -6, -2, 6, -2, -6, 2, 0};
 static void move_enemies(int8_t x, int8_t y) {
     uint8_t i;
     OAM_item_t *item = shadow_OAM + 1;
-    for (i = 1; i != sprites; i++, item++) {
+    for (i = 1; i != 40; i++, item++) {
+        if (!item->y) continue;
         item->x -= x;
         item->y -= y;
     }
@@ -340,7 +363,7 @@ void battle_sing(uint8_t turns) BANKED {
     music_play(SONG_SUNG);
     for (; turns; turns--) {
         for (i = 47; i; i--) {
-            backdrop(soft ? dim(tones[(i & 15) >> 1], STRENGTH) : tones[(i & 15) >> 1]);
+            backdrop(soft ? battle_dim(tones[(i & 15) >> 1], STRENGTH) : tones[(i & 15) >> 1]);
             battle_wait(2);
         }
     }
@@ -366,12 +389,29 @@ void battle_rage(uint8_t times) BANKED {
 static const uint8_t arrow[16] = {0xFF, 0xFF, 0x7E, 0x7E, 0x3C, 0x3C, 0x18, 0x18};
 static const palette_color_t white[4] = {RGB_BLACK, RGB_WHITE, RGB_WHITE, RGB_WHITE};
 
+// The arrow takes a palette that no overlay uses, as enemies may need all of theirs.
+static void load_arrow(void) {
+    uint8_t i, number, count, used = 0;
+    uint16_t from;
+    for (i = 0; i != PLACES; i++) {
+        if (battle_group.places[i].enemy == NOBODY) continue;
+        number = byte(record(i) + 6) >> 2;
+        if (!number) continue;
+        from = word(&data, DATA_OVERLAYS + (number << 1));
+        for (count = byte(from++); count; count--, from += 4) used |= 1 << (byte(from + 3) & 7);
+    }
+    for (arrow_palette = 0; used >> arrow_palette & 1; arrow_palette++) {}
+    set_sprite_palette(arrow_palette, 1, white);
+    VBK_REG = VBK_BANK_1;
+    set_sprite_data(ARROW, 1, arrow);
+    VBK_REG = VBK_BANK_0;
+}
+
 static void load_palettes(void) {
     pack_read(ASSET_BATTLE, 0, DATA_PALETTES + ((uint16_t)battle_group.palettes << 6), colours, 64);
     set_bkg_palette(0, 4, (const palette_color_t *)colours);
     set_sprite_palette(0, 4, (const palette_color_t *)(colours + 32));
     set_sprite_palette(SPRITE_COPIES, 4, (const palette_color_t *)colours);
-    set_sprite_palette(ARROW_PALETTE, 1, white);
 }
 
 static void load_enemies(void) {
@@ -402,7 +442,7 @@ static void load_enemies(void) {
     }
 }
 
-void battle_open(void) BANKED {
+void battle_open(uint8_t number) BANKED {
     uint8_t i;
     if (!data.length) {
         pack_find(ASSET_BATTLE, 0, &data);
@@ -423,10 +463,9 @@ void battle_open(void) BANKED {
     load_palettes();
     pack_load_chr_bank(OVERLAY_CHR, 0x80);
     pack_load_chr_bank(OVERLAY_CHR + 1, 0x84);
-    VBK_REG = VBK_BANK_1;
-    set_sprite_data(ARROW, 1, arrow);
-    VBK_REG = VBK_BANK_0;
+    load_arrow();
     load_enemies();
+    background_open(number, places);
     battle_draw();
     battle_point(NOBODY);
     SPRITES_8x8;
@@ -439,6 +478,7 @@ void battle_open(void) BANKED {
     heading(16, "PP");
     battle_status();
     battle_clear();
+    background_appear();
 }
 
 // Messages. They are wrapped here, as the names vary so much in length.

@@ -31,6 +31,7 @@ enum {
     ASSET_PICTURE,
     ASSET_NAMES,
     ASSET_BATTLE, // 0: data, see battle.h; 1: texts; 2: see ship.c; from 3: see ending.c
+    ASSET_BACKGROUNDS, // see background.c
     ASSET_SOUNDS = 32
 };
 

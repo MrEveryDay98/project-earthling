@@ -41,15 +41,25 @@ def place(widths):
     return columns, [0] * n, left % 2 * 4
 
 
+def layout(prg, group, enemies):
+    """Where the port puts a group's members: {member: column} and {member: rows moved up}."""
+    columns, raised, _ = _place(prg, group, enemies)
+    return columns, raised
+
+
+def _place(prg, group, enemies):
+    ground = battle.positions(prg, group.formation)
+    order = sorted((i for i, m in enumerate(group.members) if m), key=lambda i: ground[i])
+    columns, raised, scroll = place([
+        len(battle.shape(prg, enemies[group.members[i].enemy].shape)[1][0]) for i in order])
+    return dict(zip(order, columns)), dict(zip(order, raised)), scroll
+
+
 def _groups(prg, enemies):
     out = bytearray()
     for group in battle.groups(prg):
-        ground = battle.positions(prg, group.formation)
-        order = sorted((i for i, m in enumerate(group.members) if m), key=lambda i: ground[i])
-        widths = [len(battle.shape(prg, enemies[group.members[i].enemy].shape)[1][0])
-                  for i in order]
-        columns, raised, scroll = place(widths)
-        where = {i: x | up << 5 for i, x, up in zip(order, columns, raised)}
+        columns, raised, scroll = _place(prg, group, enemies)
+        where = {i: x | raised[i] << 5 for i, x in columns.items()}
         for i, member in enumerate(group.members):
             out += (bytes((member.enemy, member.letter | member.waiting << 7, where[i]))
                     if member else bytes((battle.NOBODY, 0, 0)))

@@ -91,8 +91,8 @@ People walk about in cutscenes and lead the player along, party members join, le
 and walk behind the player, and the train, aeroplane, tank and boat work. So do the
 concert and the scenes with melodies.
 
-START opens the command menu: goods, PSI, state, check and setup. Setup gives B and
-SELECT other functions (state, map or run) and sets how long battle messages stay.
+START opens the command menu: goods, PSI, state, check, setup and quick save. Setup gives
+B and SELECT other functions (state, map or run) and sets how long battle messages stay.
 Every item and PSI has its effect outside battle; travelling by PSI needs a run-up,
 which the D-pad steers. The town map is shown at its full size; scroll it with the
 D-pad.
@@ -101,15 +101,24 @@ All 52 songs are converted. The first room, doors, scripts and battles choose th
 song. The two drum samples are imitated with noise. All sound effects are converted by
 running the original's sound driver, and play where the original plays them.
 
+Two things are new, and change nothing unless they are used:
+
+- **Quick save**, in the menu, saves the game anywhere. The title then offers "Quick"
+  beside "Continue", which still goes on from the last proper save. Each slot has its own.
+- **Battle background**, in Setup, puts a pattern behind the enemies, still or moving. New
+  games begin with "Off", the original's black. The patterns and motions follow
+  MrEveryDay98's *GB Battle Backgrounds* for GB Studio, in the original's darkest colours.
+  They don't flash, but they do move; nobody has tested them for photosensitive epilepsy.
+
 ## Layout
 
 - `earthling/`: the converter. `world.py`, `objects.py`, `text.py` and `music.py`
   decode the ROM, `items.py`, `party.py`, `actors.py` and `songs.py` prepare items,
   characters, map objects and songs, `sounds.py` and `cpu.py` the sound effects,
   `dialogue.py` re-wraps the script, `battle.py` decodes battles and `fights.py`
-  prepares them, `title.py` prepares the screens before the game and the town map,
-  `ending.py` those after it, `convert.py` lists the assets, `pack.py` links them
-  behind the engine.
+  prepares them, `backgrounds.py` draws what can be behind them, `title.py` prepares the
+  screens before the game and the town map, `ending.py` those after it, `convert.py`
+  lists the assets, `pack.py` links them behind the engine.
 - `engine/`: the GBDK engine. Code is in bank 0 and even banks up to 12; assets start at
   bank 16.
 - `web/`: the page that builds the ROM in the browser. `earthling/page.py` is what it runs.

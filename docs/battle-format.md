@@ -389,6 +389,28 @@ learned PSI pulse 9.
 - The rules and texts are the original's. The random numbers aren't.
 - The screen has 20 columns instead of 32, so groups are moved closer together, the
   farther ones raised behind the others, if they don't fit side by side.
+- What Setup can put behind the enemies isn't in the original. `backgrounds.py` makes it and
+  `background.c` shows it:
+  - The enemies are on the background layer, so bending that with the scroll registers
+    would bend them too. Instead 32 frames of 2x4 tiles, which repeat all over the
+    screen, are drawn when the ROM is built. The display's interrupt copies the next one
+    with the DMA every third time. That takes no time worth mentioning.
+  - Where the pattern meets an enemy, "edges" have both. They keep an outline of one black
+    pixel, and all black that the enemy encloses. A tile has four colours. If the enemy
+    leaves one of its three unused there, the pattern takes it, in a copy of the palette.
+    Up to five palettes are free, and the converter picks those that help most. If the
+    enemy needs all three, the tile only has the pattern with a hole, and a sprite shows
+    the enemy's own tile in it.
+  - Ten sprites fit in a line and 40 in all, so in 12 of the 165 battles some tiles stay
+    black, those with the least background (`_black()`): at most 12 pixels each.
+  - Sprites are see-through where they are black. Where enemies overlap, the edges
+    behind therefore leave out both enemies (`load_covers()`).
+  - Sprites can't use the tiles of a third kind of enemy, so these are copied to places
+    that the first two leave unused.
+  - At most 112 edges have to be drawn again for each frame, 24 each time the interrupt
+    comes. They are in WRAM bank 2.
+  - The enemy that comes first chooses the pattern. The colour is one of the NES's darkest,
+    with a hue that the enemies lack.
 - Flashes have the original's colours and speed, or with `--soft-flashes` a quarter of
   the colour that comes and goes slowly in the same time. All of them go through
   `tint()` in `battle_screen.c`.

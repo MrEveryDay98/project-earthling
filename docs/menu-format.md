@@ -131,7 +131,15 @@ of them to finish the game; for these the menu has Check. The state page shows P
 further pages with A, and other members with left and right.
 
 START always opens the menu, so Setup has only B (run in a new game) and SELECT (town
-map). `state.setup` holds the choices.
+map). The fourth setting is new: the battles' background, see
+[battle-format.md](battle-format.md). It shares a byte with the message speed, so saves
+from before it still fit, and have it off.
+
+"Quick save" is new as well (`engine/saves.c`). It writes the same state as a proper save,
+with where the player stands, to a place of its own, and leaves the point to return to
+after a defeat alone. The menu only opens when nobody rides, walks in a scene or is led,
+so nothing that the state lacks is going on. People who have moved are back where they
+start, as after leaving the place.
 
 Somebody who runs into a text or a battle can go on holding B: A works all the same, in
 the original as well. **[run]** So `dialogue_release()` doesn't wait for B while it runs,

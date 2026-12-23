@@ -142,3 +142,24 @@ def with_statue(rom, number, first=b""):
     script = bytes((0x0A, 14 + len(first), *first, 0x44, number, 0x57, 0x08, 7, 0, 0x00))
     prg[statue + 6:statue + 6 + len(script)] = script
     return dataclasses.replace(rom, prg=bytes(prg))
+
+
+def with_wide_blobs(rom):
+    """Blobs so wide that three overlap: ovals of 64x24 pixels with a black hole. The left
+    half has two colours and the right one all three."""
+    prg, chr_ = bytearray(rom.prg), bytearray(rom.chr)
+    shape = battle.SHAPES + 0x23
+    prg[shape:shape + 3 + 24] = bytes((3, 8, 0, *range(24)))
+    for tile in range(24):
+        for row in range(8):
+            planes = [0, 0]
+            for column in range(8):
+                x, y = tile % 8 * 8 + column - 31.5, tile // 8 * 8 + row - 11.5
+                distance = (x / 26) ** 2 + (y / 9.5) ** 2
+                if 0.2 < distance < 1:
+                    colour = 1 + (x + y) % 3 if x > 0 else 1 + (x + y) % 2
+                    for bit in 0, 1:
+                        planes[bit] |= (int(colour) >> bit & 1) << 7 - column
+            at = CHR_BANK * 0x400 + tile * 16 + row
+            chr_[at], chr_[at + 8] = planes
+    return dataclasses.replace(rom, prg=bytes(prg), chr=bytes(chr_))

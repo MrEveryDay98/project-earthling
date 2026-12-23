@@ -63,7 +63,7 @@ static uint8_t is_read; // no need to wait for a button before moving on
 
 // Waits until A and B are up. B may stay held if it is for running.
 void dialogue_release(void) {
-    while (joypad() & (state.setup[SETUP_B] == BUTTON_RUN ? J_A : KEYS)) vsync();
+    while (joypad() & (state.buttons[BUTTON_B] == BUTTON_RUN ? J_A : KEYS)) vsync();
 }
 
 void dialogue_wait(void) {

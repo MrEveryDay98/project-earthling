@@ -439,8 +439,11 @@ static uint8_t show_title(void) {
 }
 
 // The saved games, one box each. A used one offers CONTINUE, COPY and ERASE, an
-// empty one only a new game, which counts as CONTINUE.
-enum { CONTINUE, COPY, ERASE };
+// empty one only a new game, which counts as CONTINUE. QUICK is for a slot that has a
+// quick save as well; if it has nothing else, CONTINUE takes that.
+enum { CONTINUE, QUICK, COPY, ERASE };
+#define SAVED 1
+#define SAVED_QUICK 2
 #define SLOT_HEIGHT 4
 #define SLOT_ROW(slot) ((uint8_t)((slot) * SLOT_HEIGHT))
 #define QUESTION_ROW (SLOTS * SLOT_HEIGHT + 1)
@@ -455,7 +458,8 @@ static void draw_slots(void) {
     for (slot = 0; slot != SLOTS; slot++) {
         y = SLOT_ROW(slot);
         box(0, y, WIDTH, SLOT_HEIGHT);
-        used[slot] = state_load(slot);
+        used[slot] = state_load_quick(slot) ? SAVED_QUICK : 0;
+        if (state_load(slot)) used[slot] |= SAVED;
         if (used[slot]) {
             level = state.characters[0].level;
             write(2, y, state.characters[0].name);
@@ -463,6 +467,7 @@ static void draw_slots(void) {
             if (level > 9) set_win_tile_xy(16, y, CHAR_ZERO + level / 10);
             set_win_tile_xy(17, y, CHAR_ZERO + level % 10);
             label(2, y + 1, "Continue");
+            if (used[slot] == (SAVED | SAVED_QUICK)) label(12, y + 1, "Quick");
             label(2, y + 2, "Copy");
             label(9, y + 2, "Erase");
         } else {
@@ -474,7 +479,8 @@ static void draw_slots(void) {
 }
 
 static void point(uint8_t slot, uint8_t option, uint8_t character) {
-    set_win_tile_xy(option == ERASE ? 8 : 1, SLOT_ROW(slot) + (option ? 2 : 1), character);
+    set_win_tile_xy(option == ERASE ? 8 : option == QUICK ? 11 : 1,
+                    SLOT_ROW(slot) + (option >= COPY ? 2 : 1), character);
 }
 
 // Returns the slot that the player picks for a copy of this one, or NONE.
@@ -533,15 +539,16 @@ static uint8_t choose_slot(void) {
         if (!keys) continue;
         if (keys & (J_A | J_START)) {
             sound_play(SOUND_PRESS);
-            if (option == CONTINUE) break;
+            if (option < COPY) break;
             if (option == ERASE) {
                 if (agree("Erase it" QUESTION)) state_erase(slot);
             } else {
                 to = pick_other(slot);
                 if (to != NONE && (!used[to] || agree("Replace it" QUESTION))) {
-                    state_load(slot);
+                    state_erase(to);
                     state_slot = to;
-                    state_save();
+                    if (state_load(slot)) state_save();
+                    if (state_load_quick(slot)) state_save_quick();
                 }
             }
             option = CONTINUE;
@@ -552,8 +559,10 @@ static uint8_t choose_slot(void) {
         before = slot << 2 | option;
         if ((keys & J_LEFT) && option) option--;
         if ((keys & J_RIGHT) && used[slot] && option != ERASE) option++;
+        if (option == QUICK && used[slot] != (SAVED | SAVED_QUICK))
+            option = keys & J_LEFT ? CONTINUE : COPY;
         if (keys & J_DOWN) {
-            if (used[slot] && !option) {
+            if (used[slot] && option < COPY) {
                 option = COPY;
             } else if (slot + 1 != SLOTS) {
                 slot++;
@@ -561,7 +570,7 @@ static uint8_t choose_slot(void) {
             }
         }
         if (keys & J_UP) {
-            if (option) {
+            if (option >= COPY) {
                 option = CONTINUE;
             } else if (slot) {
                 slot--;
@@ -572,13 +581,13 @@ static uint8_t choose_slot(void) {
     }
     state_slot = slot;
     if (!used[slot]) return 0;
-    return state_load(slot);
+    return option == QUICK || used[slot] == SAVED_QUICK ? state_load_quick(slot) : state_load(slot);
 }
 
 static uint8_t is_anything_saved(void) {
     uint8_t slot;
     for (slot = 0; slot != SLOTS; slot++)
-        if (state_load(slot)) return 1;
+        if (state_load(slot) || state_load_quick(slot)) return 1;
     return 0;
 }
 
