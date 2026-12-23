@@ -40,9 +40,9 @@ void pack_map(const asset_t *asset) {
 }
 
 void pack_read(uint8_t type, uint8_t id, uint16_t offset, void *to, uint8_t length) {
+    static asset_t asset; // the last one: searching for it takes a while
     KEEP_BANK;
-    asset_t asset;
-    if (pack_find(type, id, &asset)) {
+    if ((asset.type == type && asset.id == id) || pack_find(type, id, &asset)) {
         pack_map(&asset);
         memcpy(to, asset.data + offset, length);
     }

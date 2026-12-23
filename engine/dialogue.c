@@ -36,18 +36,25 @@
 
 // Where the source game keeps the values that messages include.
 #define INSERT_ITEM 0x6D04
+#define INSERT_USED_ITEM 0x6D24
+#define INSERT_USER 0x6D20
+#define INSERT_TARGET 0x6D00
+#define INSERT_LEADER 0x670A
+#define INSERT_FIRST_NAME 0x7478 // 64 bytes apart
 #define INSERT_NUMBER 0x002A
 #define INSERT_ACCOUNT 0x7412
 
 static const palette_color_t palette[4] = {
     RGB(0, 0, 0), RGB(16, 16, 16), RGB(31, 31, 31), RGB(31, 31, 31)};
 
-static uint8_t lines[ROWS][COLUMNS]; // what is on screen, for scrolling
-uint8_t menu_text[ROWS][COLUMNS];
+uint8_t dialogue_lines[ROWS][COLUMNS]; // what is on screen, for scrolling
+#define lines dialogue_lines
+uint8_t menu_text[MENU_ROWS][COLUMNS];
 static uint8_t column, row;
 static uint8_t unread; // lines started since the last button press
 static uint8_t is_open;
 static uint8_t top; // first row on the window layer; below the menu if one is open
+static uint8_t menu_rows;
 static uint8_t cash_shown;
 static uint8_t is_read; // no need to wait for a button before moving on
 
@@ -90,17 +97,24 @@ static void put(uint8_t character) {
     vsync();
 }
 
-// Party names do not exist yet, so inserts show a stand-in.
-static const uint8_t stand_in[] = {CHAR('N'), CHAR('a'), CHAR('m'), CHAR('e')};
+// Until the player can choose names.
+static const uint8_t stand_in[] = {CHAR('N'), CHAR('a'), CHAR('m'), CHAR('e'), 0};
 
-void dialogue_name(uint8_t *to) {
-    uint8_t i;
-    for (i = 0; i != sizeof(stand_in); i++) to[i] = stand_in[i];
+void dialogue_name(uint8_t character, uint8_t *to) {
+    const uint8_t *name = state.characters[(uint8_t)(character - 1)].name;
+    if (!*name) name = stand_in;
+    while (*name) *to++ = *name++;
 }
 
-static void put_name(void) {
-    uint8_t i;
-    for (i = 0; i != sizeof(stand_in); i++) put(stand_in[i]);
+static void put_name(uint16_t insert) {
+    uint8_t name[NAME_LENGTH + 1] = {0}, i;
+    uint8_t character = insert == INSERT_USER ? script_user
+        : insert == INSERT_TARGET ? script_target
+        : insert == INSERT_LEADER ? state.party[0]
+        : (uint8_t)((insert - INSERT_FIRST_NAME) >> 6) + 1;
+    if (character > CHARACTERS) character = 1; // the player's own name
+    dialogue_name(character, name);
+    for (i = 0; name[i]; i++) put(name[i]);
 }
 
 static void put_number(uint32_t value) {
@@ -123,18 +137,19 @@ static void draw_cash(void) { // on the top box only
     set_win_tile_xy(x, 0, CHAR_DOLLAR);
 }
 
-static void draw_frame(uint8_t y) {
+static void draw_frame(uint8_t y, uint8_t rows) {
+    uint8_t bottom = y + rows + 1;
     VBK_REG = VBK_ATTRIBUTES;
-    fill_win_rect(0, y, COLUMNS + 2, HEIGHT, DIALOGUE_PALETTE);
+    fill_win_rect(0, y, COLUMNS + 2, rows + 2, DIALOGUE_PALETTE);
     VBK_REG = VBK_TILES;
     fill_win_rect(1, y, COLUMNS, 1, BORDER_TOP);
-    fill_win_rect(1, y + ROWS + 1, COLUMNS, 1, BORDER_BOTTOM);
-    fill_win_rect(0, y + 1, 1, ROWS, BORDER_LEFT);
-    fill_win_rect(COLUMNS + 1, y + 1, 1, ROWS, BORDER_RIGHT);
+    fill_win_rect(1, bottom, COLUMNS, 1, BORDER_BOTTOM);
+    fill_win_rect(0, y + 1, 1, rows, BORDER_LEFT);
+    fill_win_rect(COLUMNS + 1, y + 1, 1, rows, BORDER_RIGHT);
     set_win_tile_xy(0, y, BORDER_TOP_LEFT);
     set_win_tile_xy(COLUMNS + 1, y, BORDER_TOP_RIGHT);
-    set_win_tile_xy(0, y + ROWS + 1, BORDER_BOTTOM_LEFT);
-    set_win_tile_xy(COLUMNS + 1, y + ROWS + 1, BORDER_BOTTOM_RIGHT);
+    set_win_tile_xy(0, bottom, BORDER_BOTTOM_LEFT);
+    set_win_tile_xy(COLUMNS + 1, bottom, BORDER_BOTTOM_RIGHT);
     if (cash_shown && !y) draw_cash();
 }
 
@@ -160,7 +175,7 @@ static void open(void) {
     uint8_t i;
     top = cash_shown = 0;
     for (i = 0; i != ROWS; i++) clear_line(i);
-    draw_frame(0);
+    draw_frame(0, ROWS);
     draw_lines();
     raise_window(HEIGHT);
     SHOW_WIN;
@@ -175,23 +190,31 @@ void dialogue_show_cash(void) {
     draw_cash();
 }
 
-void dialogue_open_menu(void) {
+void dialogue_open_menu(uint8_t rows) {
     if (!is_open) open();
-    top = HEIGHT; // redraw the window further down first, out of sight
-    draw_frame(top);
+    menu_rows = rows;
+    top = rows + 2; // redraw the window further down first, out of sight
+    draw_frame(top, ROWS);
     draw_lines();
-    raise_window(2 * HEIGHT);
-    draw_frame(0);
+    raise_window(top + HEIGHT);
+    draw_frame(0, rows);
     dialogue_draw_menu();
 }
 
 void dialogue_draw_menu(void) {
-    set_win_tiles(1, 1, COLUMNS, ROWS, menu_text[0]);
+    set_win_tiles(1, 1, COLUMNS, menu_rows, menu_text[0]);
+}
+
+void dialogue_open_page(void) {
+    HIDE_WIN;
+    draw_frame(0, SCREEN_HEIGHT - 2);
+    raise_window(SCREEN_HEIGHT);
+    SHOW_WIN;
 }
 
 void dialogue_close_menu(void) {
     top = 0;
-    draw_frame(0);
+    draw_frame(0, ROWS);
     draw_lines();
     raise_window(HEIGHT);
     unread = 0;
@@ -220,10 +243,10 @@ static void print(uint16_t message) {
             case CODE_STRING:
                 insert = text[1] | ((uint16_t)text[2] << 8);
                 text += 2;
-                if (insert == INSERT_ITEM)
+                if (insert == INSERT_ITEM || insert == INSERT_USED_ITEM)
                     for (i = 0; script_item_name[i]; i++) put(script_item_name[i]);
                 else
-                    put_name();
+                    put_name(insert);
                 break;
             case CODE_NUMBER:
                 insert = text[1] | ((uint16_t)text[2] << 8);
@@ -251,6 +274,13 @@ void dialogue_show(uint16_t message) {
     KEEP_BANK;
     begin(1);
     is_read = 0;
+    print(message);
+    RESTORE_BANK;
+}
+
+void dialogue_continue(uint16_t message) {
+    KEEP_BANK;
+    begin(0);
     print(message);
     RESTORE_BANK;
 }

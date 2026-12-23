@@ -85,12 +85,16 @@ class Model:
 
 
 class Machine:
-    def __init__(self, rom, folder, actors=False, start=None, sound=False):
+    def __init__(self, rom, folder, actors=False, start=None, sound=False, bag=None):
         engine = cli.compile_engine(LCC, Path(folder) / "engine")
         path = Path(folder) / "test.gbc"
-        path.write_bytes(pack.link(engine, pack.build(
-            (*a[:2], struct.pack("<2H", *start) + a[2][4:]) if start and a[0] == pack.START else a
-            for a in convert.assets(rom) if actors or a[0] != pack.ACTORS)))
+        assets = {a[:2]: a[2] for a in convert.assets(rom) if actors or a[0] != pack.ACTORS}
+        if start:
+            assets[pack.START, 0] = struct.pack("<2H", *start) + assets[pack.START, 0][4:]
+        if bag:
+            assets[pack.CHARACTERS, 0] = (
+                fixture.character(bag) + assets[pack.CHARACTERS, 0][64:])
+        path.write_bytes(pack.link(engine, pack.build((*a, b) for a, b in assets.items())))
         self.path, self.sound = str(path), sound
         self.model = Model(rom)
         self.switch_on()
@@ -278,6 +282,69 @@ class EngineTest(unittest.TestCase):
         self.answer(gb, "a")
         self.assertEqual(self.answer(gb, "b")[0], "Oh well.")
 
+    def test_command_menu(self):
+        x, y = fixture.STATUE
+        gb = self.start(fixture.build(), actors=True, start=(x + 1, y), bag=(
+            fixture.SOUP, fixture.STICK, fixture.CLUB, fixture.WHISTLE, fixture.FEATHER)).gb
+        cursor = text.char(0xFF)
+        self.answer(gb, "left")
+        self.assertEqual(self.answer(gb, "start"), [cursor + "Goods", " PSI", " State", ""])
+        self.assertEqual(self.rows(gb, 7, 1), [" Name      15   5"])
+        self.answer(gb, "a")
+        self.assertEqual(self.rows(gb, 1, 8), [
+            cursor + "Soup", " Stick", " Club", " Whistle", " Feather", "", "", ""])
+        self.answer(gb, "a")
+        self.assertEqual(self.rows(gb, 1, 8), [
+            " Soup", "", cursor + "Use", " Eat", " Give", " Drop", " Look", ""])
+        self.assertEqual(self.answer(gb, "a")[0], "Tasty.")
+        healed = self.answer(gb, "a")
+        self.assertEqual(healed[1], "Health is")
+        self.assertIn(healed[2], ("up 18.", "up 21."))  # 20, varied by 10%
+        self.assertIsNone(self.answer(gb, "a"))
+
+        # The soup is gone, so the stick is first.
+        self.assertEqual(self.answer(gb, "start", "a", "a", "a"), ["Wears Stick.", "", "", ""])
+        self.answer(gb, "a")
+        self.answer(gb, "start", "a")
+        self.assertEqual(self.rows(gb, 1, 3), [cursor + "Club", " Whistle", " Feather"])
+        self.assertEqual(self.answer(gb, "a", "a")[0], "Wears Club.")
+        self.answer(gb, "a")
+        self.answer(gb, "start", "a")  # the stick is back
+        self.assertEqual(self.rows(gb, 1, 4), [cursor + "Stick", " Whistle", " Feather", ""])
+        self.assertEqual(self.answer(gb, "a", "down", "down", "down", "down",
+                                     "a")[0], "A stick.")
+        self.answer(gb, "a")
+
+        self.answer(gb, "start", "down", "down", "a")
+        page = self.rows(gb, 1, 16)
+        self.assertEqual(page[0], "Name     Level  1")
+        self.assertRegex(page[1], r"^HP +(33|36)/ 40$")
+        self.assertEqual(page[3].split(), ["Offense", "20"])  # 11 + 9
+        self.assertEqual(page[12], "Equip Club")
+        self.answer(gb, "a")
+        self.assertEqual(self.rows(gb, 1, 3), ["PSI", " Mend", ""])
+        self.answer(gb, "b", "up", "a")
+        self.assertEqual(self.rows(gb, 1, 2), [cursor + "Mend" + " " * 11 + "3", ""])
+        self.assertEqual(self.answer(gb, "a")[0], "Trying.")
+        self.assertRegex(self.answer(gb, "a")[2], r"^up [47]\.$")  # as much as is missing
+        self.assertIsNone(self.answer(gb, "a"))
+
+        self.assertEqual(self.answer(gb, "start", "a", "down", "a", "down", "down", "down",
+                                     "a")[0], "Keep it.")
+        self.answer(gb, "a")
+        # The statue answers the whistle; nothing else does.
+        self.assertEqual(self.answer(gb, "start", "a", "down", "a", "a")[0], "Hi Name!")
+        self.answer(gb, "a")
+        self.answer(gb, "up")
+        self.assertEqual(self.answer(gb, "start", "a", "down", "a", "a")[0], "Nothing.")
+        self.answer(gb, "a")
+        self.assertEqual(self.answer(gb, "start", "a", "down", "down", "a", "a")[:2],
+                         ["Name waves", "Feather."])
+        self.answer(gb, "a")
+        x, y = fixture.FEATHER_TO
+        self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]),
+                         ((x * 16 - 80) & 255, (y * 16 - 72) & 255))
+
     def test_trigger_inside_a_wall(self):
         x, y = fixture.TRIGGER
         gb = self.start(fixture.build(), actors=True, start=(x, y - 1)).gb
@@ -294,6 +361,10 @@ class EngineTest(unittest.TestCase):
         self.assertEqual({r[0] for r in rows[1:5]}, {0xDE})  # border intact
         self.assertEqual({r[19] for r in rows[1:5]}, {0xDF})
         return ["".join(map(text.char, r[1:19])).rstrip() for r in rows[1:5]]
+
+    def rows(self, gb, first, count):
+        return ["".join(map(text.char, gb.memory[0, at + 1:at + 19])).rstrip()
+                for at in range(0x9C00 + first * 32, 0x9C00 + (first + count) * 32, 32)]
 
     def border(self, gb, y=0):
         """Text in the top border of the window's box at row y."""

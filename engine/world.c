@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "actors.h"
+#include "command.h"
 #include "music.h"
 #include "pack.h"
 #include "screens.h"
@@ -283,11 +284,14 @@ void world_store(void) {
     state.facing = facing;
 }
 
+uint8_t world_ahead(uint8_t flag) {
+    return actor_at(player_x + step_x[facing], player_y + step_y[facing], flag);
+}
+
 // The source game has separate commands for talking and checking. Here one
 // button talks, and checks if there was no answer.
 static void talk(void) {
-    uint8_t number = actor_at(player_x + step_x[facing], player_y + step_y[facing],
-                              ACTOR_TALKS | ACTOR_GIFT);
+    uint8_t number = world_ahead(ACTOR_TALKS | ACTOR_GIFT);
     actor_t *actor;
     if (number) {
         actor = actor_get(number);
@@ -330,6 +334,10 @@ void world_run(void) {
         if (keys & ~previous & J_SELECT) return;
         if (keys & ~previous & J_A) {
             talk();
+            keys = joypad();
+        }
+        if (keys & ~previous & J_START) {
+            command_menu();
             keys = joypad();
         }
         previous = keys;

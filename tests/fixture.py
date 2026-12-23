@@ -1,7 +1,7 @@
 """Builds a synthetic ROM with original content in the source game's layout."""
 import struct
 
-from earthling import items, objects, text, world
+from earthling import items, objects, party, text, world
 from earthling.ines import NesRom
 
 START = (100, 200)
@@ -31,12 +31,22 @@ TELLER_SCRIPT = bytes((
     0x20, 50, 0x08, 7, 0, 0x00,                                      # 44-49
     0x08, 8, 0, 0x00))                                               # 50-53
 TRIGGER = (101, 204)  # invisible, inside a wall; speaks when walked into
+SOUP, STICK, CLUB, WHISTLE, FEATHER = range(20, 25)
+MEND = items.PSI + 8
+# name, flags, equipment, field action, battle action, price
+GOODS = {
+    SOUP: ("Soup", 0x7F, 0, 0x0B, 0, 8), STICK: ("Stick", 0x01, 5, 0, 0, 30),
+    CLUB: ("Club", 0x01, 9, 0, 0, 40), WHISTLE: ("Whistle", 0x81, 0, 0x01, 0, 0),
+    FEATHER: ("Feather", 0x01, 0, 0x1E, 0, 0), MEND: ("Mend", 1, 0xFF, 0x27, 0, 3 << 8)}
+FEATHER_TO = (300, 400)
+HERBS, VARIATION = 7, 10
 # Talking to the statue: a question; yes reveals the ghost and states a number.
 STATUE_SCRIPT = bytes((
     0x0A, 26, 0x08, 5, 0, 0x09, 22,              # record offsets 6-12
     0x10, GHOST_FLAG, 0x1D, 250, 0, 0x08, 7, 0,  # 13-20
     0x00, 0x08, 8, 0, 0x00,                      # 21-25; "no" jumps to 22
-    0x0B, 31, 0x08, 8, 0, 0x00))                 # 26-31
+    0x0B, 32, 0x08, 8, 0, 0x00,                  # 26-31
+    0x0D, WHISTLE, 38, 0x08, 5, 0, 0x00))        # 32-38
 LIST_CHR = 0x62
 DOOR = (103, 200, 300, 400)  # x, y, to_x, to_y
 FIRST_SONG, DOOR_SONG = 3, 5
@@ -60,6 +70,16 @@ MESSAGES = {
     922: [BULLET + "It has", (text.LINE,), " ", (text.STRING, 0x6D04), ".",
           (text.LINE,), (text.END,)],
     923: [BULLET + "Taken.", (text.LINE,), (text.END,)],
+    910: [BULLET, (text.STRING, 0x6D20), " waves", (text.LINE,), (text.STRING, 0x6D24), ".",
+          (text.LINE,), (text.END,)],
+    913: [BULLET + "Wears ", (text.STRING, 0x6D24), ".", (text.LINE,), (text.END,)],
+    916: [BULLET + "Keep it.", (text.LINE,), (text.END,)],
+    920: [BULLET + "Nothing.", (text.LINE,), (text.END,)],
+    1021: [BULLET + "A stick.", (text.LINE,), (text.END,)],
+    1711: [BULLET + "Tasty.", (text.LINE,), (text.END,)],
+    1713: [" up ", (text.NUMBER, 0x2A, 2, 0), ".", (text.LINE,), (text.END,)],
+    1715: [BULLET + "Health is", (text.LINE,), (text.END,)],
+    1735: [BULLET + "Trying.", (text.LINE,), (text.END,)],
     929: [BULLET + "Nothing left.", (text.LINE,), (text.END,)],
 }
 _CODES = {text.END: 0, text.LINE: 1, text.STOP: 2, text.PAUSE: 3, text.JUMP: 4,
@@ -134,6 +154,21 @@ def put_music(prg):
             at += 6 + len(pattern)
         put(0x90DC + song - 1, bytes((index * 10,)))
         put(0x910E + index * 10, header)
+
+
+def character(bag=()):
+    """The first character's record. HP 15 of 40, PP 5 of 9, one healing PSI."""
+    return (struct.pack("<3x4H6B3B2H8x", 40, 9, 11, 12, 13, 14, 15, 16, 17, 1, 0, 0, 0, 15, 5)
+            + bytes(bag).ljust(16, b"\0") + bytes((0, 0x80)).ljust(16, b"\0"))
+
+
+def put_characters(prg):
+    for i in range(party.COUNT):
+        prg[party.CHARACTERS + i * 64:party.CHARACTERS + i * 64 + 64] = character()
+    prg[party.SPREAD:party.SPREAD + 128] = bytes((VARIATION,)) * 128
+    x, y = FEATHER_TO
+    struct.pack_into("<2H", prg, party.HOOK, (x - 8) << 6, (y - 7) << 6 | 4)
+    prg[party.HERBS] = HERBS
 
 
 def build():
@@ -214,8 +249,10 @@ def build():
     for i in range(items.COUNT):
         struct.pack_into("<H", prg, items.ITEMS + i * 8, 0x8000)
     at = 1
-    for item, name, price in ((GIFT_ITEM, ITEM_NAME, 120), (SHOP_ITEM, SHOP_NAME, SHOP_PRICE)):
-        struct.pack_into("<HBxHH", prg, items.ITEMS + item * 8, 0x8000 + at, 0x3F, 0, price)
+    for item, (name, *data) in {
+            GIFT_ITEM: (ITEM_NAME, 0x3F, 0, 0, 0, 120),
+            SHOP_ITEM: (SHOP_NAME, 0x3F, 0, 0, 0, SHOP_PRICE), **GOODS}.items():
+        struct.pack_into("<H4BH", prg, items.ITEMS + item * 8, 0x8000 + at, *data)
         prg[at:at + len(name)] = bytes(map(text.tile, name))
         at += len(name) + 1
     for facing in range(8):
@@ -233,6 +270,7 @@ def build():
     prg[world.SPRITES + 0x100:world.SPRITES + 0x110] = bytes(
         (0x10, 0x20, 0x10, 4, 0x18, 0x20, 0x10, 5, 0x10, 0x28, 0x12, 6, 0x18, 0x28, 0x50, 7))
     prg[world.SPRITE_PALETTES:world.SPRITE_PALETTES + 16] = bytes((15, 0x30, 0x16, 0x12) * 4)
+    put_characters(prg)
     put_messages(prg, chr_)
     put_music(prg)
     return NesRom(bytes(prg), bytes(chr_), 4, True)

@@ -56,21 +56,23 @@ bank, storage and saving (one slot, on the cartridge). A script stops early when
 it reaches something the engine cannot do yet: battles, characters walking in
 cutscenes, party members joining and vehicles.
 
+START opens the command menu: goods, PSI and state. Every item and PSI has its
+effect outside battle, except for the map screen and travelling by PSI.
+
 All 52 songs are converted. The first room, doors and scripts choose the song;
 battles don't yet. The two drum samples are imitated with noise.
 
-Not working yet: trembling objects, character names in messages, the credits,
-the command menu, battles, gaining experience and sound effects. Map pieces that
-change with the story stay in their new-game state, and doors the story locks are
-always open.
+Not working yet: trembling objects, choosing names, the credits, battles, gaining
+experience and sound effects. Map pieces that change with the story stay in their
+new-game state, and doors the story locks are always open.
 
 ## Layout
 
 - `earthling/`: the converter. `world.py`, `objects.py`, `text.py` and `music.py`
-  decode the ROM, `items.py`, `actors.py` and `songs.py` prepare the item table,
-  map objects and songs, `dialogue.py` re-wraps the script, `convert.py` lists the
+  decode the ROM, `items.py`, `party.py`, `actors.py` and `songs.py`
+  prepare items, characters, map objects and songs, `dialogue.py` re-wraps the script, `convert.py` lists the
   assets, `pack.py` links them behind the engine.
-- `engine/`: the GBDK engine. All code stays in bank 0; assets start at bank 4.
+- `engine/`: the GBDK engine. Code is in banks 0 and 2; assets start at bank 4.
 - `docs/`: the source ROM's data formats.
 
 ## Tests

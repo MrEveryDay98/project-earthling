@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from earthling import (actors, convert, dialogue, gfx, ines, items, music, pack, songs,
+from earthling import (actors, convert, dialogue, gfx, ines, items, music, pack, party, songs,
                        text, world)
 from tests import fixture
 
@@ -133,7 +133,15 @@ class ActorsTest(unittest.TestCase):
         table = items.pack_items(fixture.build().prg)
         record = table[fixture.GIFT_ITEM * items.RECORD:][:items.RECORD]
         self.assertEqual("".join(map(text.char, record[:4])), fixture.ITEM_NAME)
-        self.assertEqual(record[4:], bytes(8) + bytes((0x3F, 0, 120, 0)))
+        self.assertEqual(record[4:], bytes(12) + bytes((0x3F, 0, 0, 0, 120, 0)) + bytes(10))
+        record = table[fixture.MEND * items.RECORD:][:items.RECORD]
+        self.assertEqual(record[16:22], bytes((1, 0xFF, 0x27, 0, 0, 3)))
+
+    def test_party(self):
+        prg = fixture.build().prg
+        self.assertEqual(party.characters(prg), fixture.character() * 7)
+        self.assertEqual(party.rules(prg), bytes((fixture.VARIATION,)) * 128 + struct.pack(
+            "<2H3B", *fixture.FEATHER_TO, 2, 0, fixture.HERBS))
 
 
 class SongsTest(unittest.TestCase):

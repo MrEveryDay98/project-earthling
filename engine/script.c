@@ -9,6 +9,7 @@
 #include "actors.h"
 #include "menu.h"
 #include "pack.h"
+#include "party.h"
 #include "screens.h"
 #include "state.h"
 
@@ -27,12 +28,15 @@
 #define MESSAGE_GIFT_EMPTY 929
 
 #define ITEM_KEEP 0x80 // item flag: may not be sold
+#define BAG_OF(index) (MEMBER(index)->bag)
 
 // Script state
 uint16_t script_number;
-uint8_t script_item_name[12];
+uint8_t script_item_name[16];
+uint8_t script_user = 1, script_target = 1;
 static uint8_t item, member; // the selected item; index of the selected character
 static uint8_t item_flags;
+static uint8_t used; // on the object: the item or PSI
 static uint8_t offers[4]; // in a shop
 static asset_t code;
 static uint16_t base;
@@ -46,7 +50,7 @@ static uint16_t warp_x, warp_y;
 static uint8_t warp_facing, warp_song;
 
 // Selecting an item also makes its price the number.
-static void select(uint8_t number) {
+void script_select(uint8_t number) {
     item_t data;
     item = number;
     pack_read(ASSET_ITEMS, 0, (uint16_t)item * sizeof(item_t), &data, sizeof(item_t));
@@ -65,7 +69,7 @@ static uint16_t next16(void) {
 }
 
 // Slot of an item in a bag or in storage, or count.
-static uint8_t find(const uint8_t *slots, uint8_t count, uint8_t wanted) {
+uint8_t script_find(const uint8_t *slots, uint8_t count, uint8_t wanted) {
     uint8_t i;
     for (i = 0; i != count; i++)
         if (slots[i] == wanted) break;
@@ -79,25 +83,33 @@ static uint8_t find_member(uint8_t character) {
     return i;
 }
 
-static uint8_t add(uint8_t *slots, uint8_t count) {
-    uint8_t i = find(slots, count, NO_ITEM);
+uint8_t script_add(uint8_t *slots, uint8_t count, uint8_t what) {
+    uint8_t i = script_find(slots, count, NO_ITEM);
     if (i == count) return 0;
-    slots[i] = item;
+    slots[i] = what;
     return 1;
 }
 
-static uint8_t take(uint8_t *slots, uint8_t count) {
-    uint8_t i = find(slots, count, item);
-    if (i == count) return 0;
+void script_remove(uint8_t *slots, uint8_t count, uint8_t i) {
     for (count--; i != count; i++) slots[i] = slots[i + 1];
     slots[count] = NO_ITEM;
+}
+
+static uint8_t add(uint8_t *slots, uint8_t count) {
+    return script_add(slots, count, item);
+}
+
+static uint8_t take(uint8_t *slots, uint8_t count) {
+    uint8_t i = script_find(slots, count, item);
+    if (i == count) return 0;
+    script_remove(slots, count, i);
     return 1;
 }
 
 // Gives to the first member with room.
 static uint8_t give_anyone(void) {
     for (member = 0; member != PARTY && state.party[member]; member++)
-        if (add(state.bags[member], BAG)) return 1;
+        if (add(BAG_OF(member), BAG)) return 1;
     member = 0;
     return 0;
 }
@@ -106,7 +118,7 @@ static uint8_t give_anyone(void) {
 static uint8_t pick(const uint8_t *items, uint8_t count, uint8_t prices) {
     uint8_t i = menu_items(items, count, prices);
     if (i == MENU_CANCEL) return 0;
-    select(items[i]);
+    script_select(items[i]);
     return 1;
 }
 
@@ -129,7 +141,7 @@ void script_open_gift(uint8_t number) BANKED {
         actor->walk_frame = 1; // the open picture
         actors_redraw();
         dialogue_show(MESSAGE_GIFT_OPENED);
-        select(actor->r.start);
+        script_select(actor->r.start);
         if (item != NO_ITEM) {
             dialogue_show(MESSAGE_GIFT_CONTENTS);
             if (!give_anyone()) {
@@ -152,6 +164,7 @@ void script_open_gift(uint8_t number) BANKED {
 // Executes until the end of the script.
 static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) {
     uint8_t op, a, i, fail;
+    character_t *who;
     uint16_t value;
     while (1) {
         op = next();
@@ -175,14 +188,12 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             case 0x04: for (a = next(); a; a--) vsync(); continue;
             case 0x05: case 0x06: // presence, see actors_refresh()
             case 0x5B: case 0x5C: case 0x5D: // sound effects
-            case 0x51: case 0x53: case 0x61: // healing: nothing can hurt yet
                 pc++;
                 continue;
-            case 0x55: continue; // resting
             case 0x5A: world_music(next()); continue;
             case 0x1F: dialogue_show_cash(); continue;
             case 0x17: pc += 2; continue; // part of the saved game
-            case 0x08: dialogue_show(next16()); continue;
+            case 0x08: script_target = state.party[member]; dialogue_show(next16()); continue;
             case 0x09: fail = dialogue_choose(MESSAGE_YES_NO) != 0; break;
             case 0x37:
                 a = dialogue_choose(next16());
@@ -194,7 +205,7 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
 
             case EVENT_TALK: case EVENT_CHECK: case EVENT_TOUCH: case EVENT_TRIGGER:
             case 0x34: fail = op != event; break;
-            case 0x0C: case 0x0D: pc++; fail = 1; break; // PSI or item used on it
+            case EVENT_PSI: case EVENT_ITEM: fail = next() != used || op != event; break;
 
             case 0x10: a = next(); state.event_flags[a >> 3] |= FLAG_BIT(a); continue;
             case 0x11: a = next(); state.event_flags[a >> 3] &= ~FLAG_BIT(a); continue;
@@ -213,11 +224,22 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
                 if (a < PARTY && state.party[a]) member = a;
                 else fail = 1;
                 break;
-            case 0x50: case 0x60: case 0x52: // HP and PP are full, nobody is ill
-                if (op == 0x52) pc++;
-                pc++;
+            case 0x50: who = MEMBER(member); fail = who->hp < who->max_hp; break;
+            case 0x60: who = MEMBER(member); fail = who->pp < who->max_pp; break;
+            case 0x51: who = MEMBER(member); party_restore(&who->hp, who->max_hp, next()); continue;
+            case 0x61: who = MEMBER(member); party_restore(&who->pp, who->max_pp, next()); continue;
+            case 0x52: fail = MEMBER(member)->condition & next(); break;
+            case 0x53: party_cure(member, ~next()); continue;
+            case 0x59: MEMBER(member)->condition |= next(); continue;
+            case 0x54: fail = MEMBER(member)->level < next(); break;
+            case 0x55: // rest
+                for (a = 0; a != PARTY && state.party[a]; a++) {
+                    who = MEMBER(a);
+                    if (who->condition & CONDITION_FAINTED) continue;
+                    who->hp = who->max_hp;
+                    who->pp = who->max_pp;
+                }
                 continue;
-            case 0x54: fail = next() > 1; break; // everybody is at level 1
 
             case 0x1B: fail = 1; break; // no money earned: there are no battles
             case 0x1D: script_number = next16(); continue;
@@ -226,9 +248,9 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             case 0x32:
                 script_number = (uint16_t)((uint32_t)script_number * next() / 100);
                 continue;
-            case 0x45: // everybody in the party is able
-                for (a = 0, value = 0; a != PARTY; a++)
-                    if (state.party[a]) value += script_number;
+            case 0x45: // the first member always counts
+                for (a = 1, value = script_number; a != PARTY && state.party[a]; a++)
+                    if (!(MEMBER(a)->condition & CONDITION_FAINTED)) value += script_number;
                 script_number = value;
                 continue;
             case 0x28:
@@ -240,40 +262,40 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
                 else state.cash -= script_number;
                 break;
 
-            case 0x25: select(next()); continue;
+            case 0x25: script_select(next()); continue;
             case 0x26: fail = item != next(); break;
-            case 0x23: select(next()); fail = find(state.bags[member], BAG, item) == BAG; break;
+            case 0x23: script_select(next()); fail = script_find(BAG_OF(member), BAG, item) == BAG; break;
             case 0x27:
-                select(next());
+                script_select(next());
                 i = member;
                 for (member = 0; member != PARTY; member++)
-                    if (state.party[member] && find(state.bags[member], BAG, item) != BAG) break;
+                    if (state.party[member] && script_find(BAG_OF(member), BAG, item) != BAG) break;
                 if (member == PARTY) { member = i; fail = 1; }
                 break;
-            case 0x2D: fail = !add(state.bags[member], BAG); break;
+            case 0x2D: fail = !add(BAG_OF(member), BAG); break;
             case 0x2C: // sell
-                fail = (item_flags & ITEM_KEEP) || !take(state.bags[member], BAG);
+                fail = (item_flags & ITEM_KEEP) || !take(BAG_OF(member), BAG);
                 break;
-            case 0x2E: fail = !take(state.bags[member], BAG); break;
-            case 0x24: select(next()); fail = find(state.storage, STORAGE, item) == STORAGE; break;
+            case 0x2E: fail = !take(BAG_OF(member), BAG); break;
+            case 0x24: script_select(next()); fail = script_find(state.storage, STORAGE, item) == STORAGE; break;
             case 0x2F: fail = !add(state.storage, STORAGE); break;
             case 0x30: fail = !take(state.storage, STORAGE); break;
             case 0x39: fail = !state.storage[0]; break;
             case 0x31:
                 a = next();
-                if (a < BAG && state.bags[member][a]) select(state.bags[member][a]);
+                if (a < BAG && BAG_OF(member)[a]) script_select(BAG_OF(member)[a]);
                 else fail = 1;
                 break;
             case 0x38:
                 fail = 1;
                 for (a = 0; a != PARTY; a++)
-                    if (state.bags[a][0]) fail = 0;
+                    if (state.party[a] && BAG_OF(a)[0]) fail = 0;
                 break;
 
             case 0x18: fail = !pick_member(); break;
             case 0x1C: fail = !menu_number(&script_number); break;
             case 0x20:
-                fail = (state.party[1] && !pick_member()) || !pick(state.bags[member], BAG, 0);
+                fail = (state.party[1] && !pick_member()) || !pick(BAG_OF(member), BAG, 0);
                 break;
             case 0x21: fail = !pick(state.storage, STORAGE, 0); break;
             case 0x22:
@@ -319,6 +341,11 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             pc = a;
         }
     }
+}
+
+uint8_t script_use(uint8_t number, uint8_t event, uint8_t what, uint8_t player_facing) BANKED {
+    used = what;
+    return script_run(number, event, player_facing);
 }
 
 uint8_t script_run(uint8_t number, uint8_t event, uint8_t player_facing) BANKED {

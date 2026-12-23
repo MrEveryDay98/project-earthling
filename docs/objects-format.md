@@ -202,7 +202,7 @@ instruction chose.
 | 41 | 1 | return to the last save point |
 | 42, 43 n T | 3 | character n joins, leaves; T on failure |
 | 44 n | 2 | start battle n, then continue |
-| 45 | 1 | multiply the number by the able party members |
+| 45 | 1 | multiply the number by the party members, without those who have fainted except the first |
 | 46-4B, 4D | 2, except 4A and 4D: 1 | vehicles and other forced movement **[?]** |
 | 4C n | 2 | change the travel state **[?]** |
 | 4E | 1 | store the party's saved data **[?]** |
@@ -210,9 +210,9 @@ instruction chose.
 | 50, 60 T | 2 | T if HP, PP is below the maximum |
 | 51, 61 n | 2 | restore n HP, PP |
 | 52 mask T | 3 | T if the character has any of these conditions |
-| 53, 59 mask | 2 | keep only, add conditions |
+| 53, 59 mask | 2 | keep only, add conditions; ending a faint restores HP |
 | 54 n T | 3 | T if the level is below n |
-| 55 | 1 | rest: restore the party |
+| 55 | 1 | rest: restore HP and PP of all who have not fainted |
 | 57 | 1 | save: sets the return point and selects experience to next level |
 | 58 | 1 | select the cash as the number |
 | 5A n | 2 | change the map's music |
@@ -232,13 +232,11 @@ Bit 6 affects the player's following movement **[?]**.
 ### In the port
 
 `engine/script.c` runs this bytecode as it is. A script ends at the first opcode
-it does not support: 3B, 3C, 3E, 41-44, 46-4E, 59, 5F, 62-64 and
-66-6B. These differ from the source:
+it does not support: 3B, 3C, 3E, 41-44, 46-4E, 5F,
+62-64 and 66-6B. These differ from the source:
 
-- 50, 52, 54, 60: everybody is at full strength, healthy and at level 1.
-- 1F, 51, 53, 55, 61: no visible effect. 5B-5D: silent. 17: ignored.
+- 1F: shown in the window's border. 5B-5D: silent. 17: ignored.
 - 57: gives the experience needed for level 2, as nobody has gained any.
-- 0C, 0D: never raised, as there is no menu to use PSI or items from.
 - 09, 37: B counts as "no" and "cancel".
 
 One button both talks and checks: the check event follows if talking brought up
@@ -246,10 +244,7 @@ no text.
 
 ### Items
 
-184 entries of 8 bytes at PRG 0x1800, decoded by `items.py`: u16 name address
-(PRG bank 0 at 0x8000, ended by 0, at most 11 characters), flags, three bytes
-used in battle and by the item's effect, u16 price. Flag bit 7 marks items that
-cannot be sold.
+See [menu-format.md](menu-format.md), which also covers the characters.
 
 ## Coverage
 

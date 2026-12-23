@@ -25,7 +25,9 @@ enum {
     ASSET_FRAMES,
     ASSET_SCRIPTS,
     ASSET_ITEMS,
-    ASSET_MUSIC
+    ASSET_MUSIC,
+    ASSET_CHARACTERS,
+    ASSET_RULES
 };
 
 // ASSET_START: x, y, experience to level 2 for characters 0-7, song
@@ -33,11 +35,17 @@ enum {
 #define START_SONG 12
 #define START_SIZE 13
 
+// ASSET_RULES: variation in percent, destination (x, y, facing, song), herbs
+#define RULES_HOOK 128
+#define RULES_HERBS 134
+
 typedef struct {
-    uint8_t name[12]; // zero-terminated characters
-    uint8_t flags;
-    uint8_t unused;
-    uint16_t price;
+    uint8_t name[16]; // zero-terminated characters
+    uint8_t flags; // for PSI: the level at which character 1 learns it...
+    uint8_t equipment; // ...and character 2
+    uint8_t action, battle_action;
+    uint16_t price; // for PSI: its cost in the upper byte
+    uint8_t unused[10];
 } item_t;
 
 typedef struct {

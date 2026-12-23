@@ -4,15 +4,17 @@ from typing import NamedTuple
 
 from .world import u16
 
-# 128 items, then destinations and other things that shops sell the same way.
-ITEMS, COUNT = 0x1800, 184
-NAME_LENGTH = 11
-RECORD = 16  # bytes per item in the engine's table
+# 128 items, then places and other things that shops sell the same way, then 64
+# psychic powers from PSI on.
+ITEMS, COUNT = 0x1800, 256
+PSI = 0xC0
+NAME_LENGTH = 15
+RECORD = 32  # bytes per item in the engine's table
 
 
 class Item(NamedTuple):
     name: bytes  # characters, see text.char()
-    flags: int
+    data: bytes  # flags, equipment, field action, battle action
     price: int
 
 
@@ -24,10 +26,10 @@ def items(prg):
         name = prg[start:prg.index(0, start)] if start >= 0 else b""
         if len(name) > NAME_LENGTH:
             raise ValueError(f"item {number} has an overlong name")
-        out.append(Item(name, prg[at + 2], u16(prg, at + 6)))
+        out.append(Item(name, prg[at + 2:at + 6], u16(prg, at + 6)))
     return out
 
 
 def pack_items(prg):
-    """Per item: name, zero-padded to 12 bytes, flags, unused, price."""
-    return b"".join(struct.pack("<12sBxH", *item) for item in items(prg))
+    """Per item: name, zero-padded to 16 bytes, data, price, 10 unused bytes."""
+    return b"".join(struct.pack("<16s4sH10x", *item) for item in items(prg))

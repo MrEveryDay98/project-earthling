@@ -1,7 +1,7 @@
 """Turns a parsed ROM into the asset list consumed by the engine."""
 import struct
 
-from . import actors, dialogue, gfx, items, pack, songs
+from . import actors, dialogue, gfx, items, pack, party, songs
 from .music import Music
 from .text import Text
 from .world import REGIONS, TILESETS, World
@@ -47,6 +47,8 @@ def assets(rom):
     for number, chunk in enumerate(actors.pack_scripts(world)):
         yield pack.SCRIPTS, number, chunk
     yield pack.ITEMS, 0, items.pack_items(rom.prg)
+    yield pack.CHARACTERS, 0, party.characters(rom.prg)
+    yield pack.RULES, 0, party.rules(rom.prg)
     index, chunks = dialogue.pack_script(Text(rom), pack.BANK)
     yield pack.TEXT_INDEX, 0, index
     for number, chunk in enumerate(chunks):

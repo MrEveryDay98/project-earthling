@@ -57,6 +57,9 @@ actor_t *actor_get(uint8_t number);
 void actors_redraw(void);
 // In world.c: moves the player to another place.
 void world_warp(uint16_t x, uint16_t y, uint8_t direction);
+// In world.c: the number of the actor in front of the player that has any of
+// these flags, or 0.
+uint8_t world_ahead(uint8_t flag);
 // In world.c: copies the player's position to the state, for saving.
 void world_store(void);
 

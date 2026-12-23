@@ -14,9 +14,10 @@
 #define DIGIT_COLUMN 2
 
 static uint8_t previous;
+static uint8_t open_rows; // of a box that stays open between menus, or 0
 
 // Waits a frame, then returns the newly pressed keys.
-static uint8_t pressed(void) {
+uint8_t menu_pressed(void) {
     uint8_t keys, fresh;
     vsync();
     keys = joypad();
@@ -25,18 +26,29 @@ static uint8_t pressed(void) {
     return fresh;
 }
 
-static void open_menu(void) {
+void menu_keep_open(uint8_t rows) {
+    open_rows = 0;
+    if (rows) menu_open(rows);
+    open_rows = rows;
+}
+
+void menu_open(uint8_t rows) {
     memset(menu_text, CHAR_SPACE, sizeof(menu_text));
-    dialogue_open_menu();
+    if (!open_rows || rows != open_rows) dialogue_open_menu(rows);
+    if (open_rows) open_rows = rows;
     previous = 0xFF;
 }
 
 static void close_menu(void) {
     while (joypad() & KEYS) vsync();
-    dialogue_close_menu();
+    if (!open_rows) dialogue_close_menu();
 }
 
-static void write_number(uint8_t *end, uint16_t value) {
+void menu_write(uint8_t *to, const char *text) {
+    while (*text) *to++ = *text++ | 0x80;
+}
+
+void menu_write_number(uint8_t *end, uint32_t value) {
     do {
         *end-- = CHAR_ZERO + (uint8_t)(value % 10);
         value /= 10;
@@ -48,7 +60,7 @@ static void write_item(uint8_t *line, uint8_t item, uint8_t price) {
     uint8_t i;
     pack_read(ASSET_ITEMS, 0, (uint16_t)item * sizeof(item_t), &data, sizeof(item_t));
     for (i = 0; data.name[i]; i++) line[1 + i] = data.name[i];
-    if (price) write_number(line + COLUMNS - 1, data.price);
+    if (price) menu_write_number(line + COLUMNS - 1, data.price);
 }
 
 uint8_t menu_items(const uint8_t *items, uint8_t count, uint8_t prices) BANKED {
@@ -58,7 +70,7 @@ uint8_t menu_items(const uint8_t *items, uint8_t count, uint8_t prices) BANKED {
         if (items[i] != NO_ITEM) shown[total++] = i;
     if (!total) return MENU_CANCEL;
     if (prices) dialogue_show_cash();
-    open_menu();
+    menu_open(ROWS);
     while (1) {
         if (redraw) {
             memset(menu_text, CHAR_SPACE, sizeof(menu_text));
@@ -68,7 +80,7 @@ uint8_t menu_items(const uint8_t *items, uint8_t count, uint8_t prices) BANKED {
             dialogue_draw_menu();
             redraw = 0;
         }
-        keys = pressed();
+        keys = menu_pressed();
         if (keys & KEYS) break;
         if ((keys & J_DOWN) && at + 1 != total) at++, redraw = 1;
         if ((keys & J_UP) && at) at--, redraw = 1;
@@ -81,14 +93,14 @@ uint8_t menu_items(const uint8_t *items, uint8_t count, uint8_t prices) BANKED {
 
 uint8_t menu_party(void) BANKED {
     uint8_t at = 0, i, keys;
-    open_menu();
+    menu_open(ROWS);
     while (1) {
         for (i = 0; i != PARTY && state.party[i]; i++) {
-            dialogue_name(menu_text[i] + 1);
+            dialogue_name(state.party[i], menu_text[i] + 1);
             menu_text[i][0] = i == at ? CHAR_CURSOR : CHAR_SPACE;
         }
         dialogue_draw_menu();
-        keys = pressed();
+        keys = menu_pressed();
         if (keys & KEYS) break;
         if ((keys & J_DOWN) && at + 1 != i) at++;
         if ((keys & J_UP) && at) at--;
@@ -101,7 +113,7 @@ uint8_t menu_number(uint16_t *value) BANKED {
     uint8_t digits[DIGITS] = {0, 0, 0, 0};
     uint8_t at = 0, i, keys;
     dialogue_show_cash();
-    open_menu();
+    menu_open(ROWS);
     menu_text[1][DIGIT_COLUMN - 1] = CHAR_DOLLAR;
     while (1) {
         for (i = 0; i != DIGITS; i++) {
@@ -109,7 +121,7 @@ uint8_t menu_number(uint16_t *value) BANKED {
             menu_text[2][DIGIT_COLUMN + i] = i == at ? CHAR_MARK : CHAR_SPACE;
         }
         dialogue_draw_menu();
-        keys = pressed();
+        keys = menu_pressed();
         if (keys & KEYS) break;
         if ((keys & J_RIGHT) && at + 1 != DIGITS) at++;
         if ((keys & J_LEFT) && at) at--;
@@ -135,7 +147,7 @@ void menu_start(void) BANKED {
     do {
         draw_text(3, 7, fresh ? " " : ">");
         draw_text(3, 9, fresh ? ">" : " ");
-        keys = pressed();
+        keys = menu_pressed();
         if (keys & J_UP) fresh = 0;
         if (keys & J_DOWN) fresh = 1;
     } while (!(keys & (J_A | J_START)));
