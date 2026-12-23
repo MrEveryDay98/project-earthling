@@ -14,6 +14,9 @@ extern uint8_t motion_busy; // nonzero while the player may do no more than walk
 // Walks (UP to LEFT), and runs the script of whatever is walked into. Returns 0
 // if no time has passed.
 uint8_t motion_step(uint8_t direction) BANKED;
+// What the held ones of B and SELECT are for. Everything on the map is twice as
+// fast from the next step on while that is BUTTON_RUN.
+uint8_t motion_button(uint8_t keys) BANKED;
 // Whether the map blocks a step from here. Directions count clockwise from up,
 // eight to the turn.
 uint8_t motion_blocked(uint8_t direction, uint16_t x, uint16_t y) BANKED;

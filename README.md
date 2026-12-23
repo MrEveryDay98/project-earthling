@@ -43,10 +43,10 @@ Other commands: `inspect ROM` describes a dump and prints its hash;
 |---|---|
 | D-pad | Walk |
 | A | Talk, check or open; confirm a choice; dismiss a message |
-| B | Answer no; hold to print messages faster |
+| B | Answer no; hold to walk twice as fast, or to print messages faster |
 | Left/Right | Pick an answer |
 | Start | Open the command menu (its Check examines what also talks); finish a name; skip the intro |
-| Select | Toggle the debug tile viewer (Left/Right: page, A: palette) |
+| Select | Open the town map |
 
 ## Status
 
@@ -70,9 +70,11 @@ People walk about in cutscenes and lead the player along, party members join, le
 and walk behind the player, and the train, aeroplane, tank and boat work. So do the
 concert and the scenes with melodies.
 
-START opens the command menu: goods, PSI and state. Every item and PSI has its
-effect outside battle; travelling by PSI needs a run-up, which the D-pad steers. The
-town map is shown at its full size; scroll it with the D-pad.
+START opens the command menu: goods, PSI, state, check and setup. Setup gives B and
+SELECT other functions (state, map or run) and sets how long battle messages stay.
+Every item and PSI has its effect outside battle; travelling by PSI needs a run-up,
+which the D-pad steers. The town map is shown at its full size; scroll it with the
+D-pad.
 
 All 52 songs are converted. The first room, doors, scripts and battles choose the
 song. The two drum samples are imitated with noise. All sound effects are converted by

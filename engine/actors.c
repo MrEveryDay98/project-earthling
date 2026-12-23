@@ -113,7 +113,7 @@ static void think(actor_t *actor) {
     if ((uint16_t)(actor->r.x - PLAYER.r.x + ACTIVE_RANGE) > 2 * ACTIVE_RANGE) return;
     if ((uint16_t)(actor->r.y - PLAYER.r.y + ACTIVE_RANGE) > 2 * ACTIVE_RANGE) return;
     if (movement == MARK) state.event_flags[actor->r.flag >> 3] |= FLAG_BIT(actor->r.flag);
-    if (actor->hidden || PLAYER.pace != 1) return; // too busy when going fast
+    if (actor->hidden || PLAYER.pace > 2) return; // too busy when going fast
     chance = rand();
     switch (movement) {
         case WANDER: if (chance & 7) return; break;
@@ -137,6 +137,7 @@ static void think(actor_t *actor) {
     actor->r.y = y;
     actor->offset_x = -(step_x[direction] << 4);
     actor->offset_y = -(step_y[direction] << 4);
+    actor->pace = PLAYER.pace;
 }
 
 static int8_t approach(int8_t offset, uint8_t pace) {
@@ -164,19 +165,21 @@ static void advance(actor_t *actor) {
 
 void actors_update(void) {
     actor_t *actor = actors;
-    uint8_t i;
-    timer = (timer + 1) & (TICK - 1);
+    uint8_t i, twice = PLAYER.pace == 2;
+    timer = (timer + 1 + twice) & (TICK - 1);
     for (i = count; i; i--, actor++) // most of them are at rest
         if (actor->offset_x | actor->offset_y | actor->shake) advance(actor);
-    if (!(timer & 7)) {
+    if ((timer & 7) <= twice) {
         for (i = 0; i != count; i++)
-            if (actors[i].r.movement == ANIMATED) actors[i].walk_frame = !timer;
+            if (actors[i].r.movement == ANIMATED) actors[i].walk_frame = timer < 8;
     }
     // Spread decisions over the tick so they never pile up in one frame.
-    for (i = timer; i < count; i += TICK) {
-        actor = &actors[i];
-        if (!(actor->offset_x | actor->offset_y | actor->shake)) think(actor);
-    }
+    do {
+        for (i = timer ^ twice; i < count; i += TICK) {
+            actor = &actors[i];
+            if (!(actor->offset_x | actor->offset_y | actor->shake)) think(actor);
+        }
+    } while (twice--);
 }
 
 static void put(uint8_t x, uint8_t y, const uint8_t *sprite, uint8_t n) {

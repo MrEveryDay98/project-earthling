@@ -74,67 +74,99 @@ static uint8_t way_back; // after a warp, held keys for it do nothing
 const int8_t step_x[4] = {0, 1, 0, -1};
 const int8_t step_y[4] = {-1, 0, 1, 0};
 
-static uint8_t in_world(uint16_t x, uint16_t y) {
-    return x < WORLD_SIZE && y < WORLD_SIZE && regions[(uint8_t)(y >> 7)].data;
+// 0 outside of the world. Bytes are shifted where possible: words take the CPU long.
+static const asset_t *region_at(uint16_t x, uint16_t y) {
+    const asset_t *region;
+    if ((uint8_t)(x >> 8) >= WORLD_SIZE >> 8 || (uint8_t)(y >> 8) >= WORLD_SIZE >> 8) return 0;
+    region = regions + (uint8_t)((uint8_t)(y >> 8) << 1 | (uint8_t)y >> 7);
+    return region->data ? region : 0;
 }
 
-static const sector_t *find_sector(uint16_t x, uint16_t y) {
-    const asset_t *region = &regions[(uint8_t)(y >> 7)];
+// Leaves the region mapped.
+static const sector_t *find_sector(const asset_t *region, uint16_t x, uint8_t y) {
+    uint8_t column = (uint8_t)(x >> 8) << 4 | (uint8_t)x >> 4;
+    column <<= 2; // without this variable, SDCC takes the byte for a signed one
     pack_map(region);
-    return (const sector_t *)(region->data + SECTORS + ((uint16_t)((uint8_t)(y >> 4) & 7) << 8)
-                              + ((uint8_t)(x >> 4) << 2));
+    return (const sector_t *)(region->data + SECTORS + ((uint16_t)(y >> 4 & 7) << 8) + column);
 }
 
-static void read_cell(uint16_t x, uint16_t y, cell_t *out) {
-    uint8_t block = fill_block, set, id, i;
-    uint16_t index;
-    const asset_t *asset;
-    const uint8_t *tiles;
+static cell_t cell; // the last one read
 
-    if (in_world(x, y)) {
-        // Neighbouring areas are hidden behind the fill block.
-        if (find_sector(x, y)->area == current.area) {
-            asset = &regions[(uint8_t)(y >> 7)]; // still mapped
-            block = asset->data[((uint16_t)((uint8_t)(y >> 2) & 31) << 8) + (uint8_t)(x >> 2)];
-        }
-    }
+static uint8_t find_block(uint16_t x, uint16_t y) {
+    uint8_t block = fill_block;
+    const asset_t *region = region_at(x, y);
+    uint8_t column = (uint8_t)(x >> 8) << 6 | (uint8_t)x >> 2;
+    // Neighbouring areas are hidden behind the fill block.
+    if (region && find_sector(region, x, (uint8_t)y)->area == current.area)
+        block = region->data[((uint16_t)((uint8_t)y >> 2 & 31) << 8) + column];
     if (block & 0x80) block = state.story[block & 3];
-    set = (block >> 6) & 1;
-    index = ((uint16_t)(block & 63) << 4) | (((uint8_t)y & 3) << 2) | ((uint8_t)x & 3);
-    asset = &tilesets[set];
+    return block;
+}
+
+// One of the 16 metatiles of a block.
+static void read_cell(uint8_t block, uint8_t x, uint8_t y) {
+    uint8_t half = block & 0x40, id;
+    const uint8_t *tiles;
+    const asset_t *asset = &tilesets[half != 0];
     pack_map(asset);
-    id = asset->data[index];
-    out->attributes = BKGF_BANK1 | asset->data[BLOCK_PALETTES + index];
-    if (id & 0x80) { // metatile borrowed from the other tileset
-        set ^= 1;
+    tiles = asset->data + (((uint16_t)(block & 63) << 4) | ((y & 3) << 2) | (x & 3));
+    id = *tiles;
+    cell.attributes = BKGF_BANK1 | tiles[BLOCK_PALETTES];
+    if (id & 0x80) { // borrowed from the other tileset
+        half ^= 0x40;
         id &= 0x7F;
-        asset = &tilesets[set];
+        asset = &tilesets[half != 0];
         pack_map(asset);
     }
     tiles = asset->data + METATILE_TILES + ((uint16_t)id << 2);
-    for (i = 0; i != 4; i++) out->tiles[i] = tiles[i] | (set ? 64 : 0);
-    out->collision = asset->data[METATILE_COLLISION + id];
+    cell.tiles[0] = *tiles++ | half;
+    cell.tiles[1] = *tiles++ | half;
+    cell.tiles[2] = *tiles++ | half;
+    cell.tiles[3] = *tiles | half;
+    cell.collision = asset->data[METATILE_COLLISION + id];
 }
 
-static void draw_cell(uint16_t x, uint16_t y) {
-    cell_t cell;
-    uint8_t tx = ((uint8_t)x & 15) << 1, ty = ((uint8_t)y & 15) << 1;
-    read_cell(x, y, &cell);
-    VBK_REG = VBK_ATTRIBUTES;
-    fill_bkg_rect(tx, ty, 2, 2, cell.attributes);
-    VBK_REG = VBK_TILES;
-    set_bkg_tiles(tx, ty, 2, 2, cell.tiles);
+static uint16_t line_x, line_y; // what draw_line() draws next
+static uint8_t line_down;       // whether that is a column
+
+static void line_begin(uint8_t down) {
+    line_x = PLAYER.r.x - VIEW_BEFORE;
+    line_y = PLAYER.r.y - VIEW_BEFORE;
+    line_down = down;
 }
 
-static void draw_edge(uint8_t direction) {
-    uint16_t x = PLAYER.r.x - VIEW_BEFORE, y = PLAYER.r.y - VIEW_BEFORE;
-    uint8_t i;
-    if (direction == RIGHT) x += VIEW - 1;
-    if (direction == DOWN) y += VIEW - 1;
-    for (i = 0; i != VIEW; i++) {
-        draw_cell(x, y);
-        if (direction == LEFT || direction == RIGHT) y++;
-        else x++;
+static void put_tiles(uint8_t x, uint8_t y, uint8_t count, const uint8_t *tiles) {
+    if (line_down) set_bkg_tiles(x, y, 1, count, tiles);
+    else set_bkg_tiles(x, y, count, 1, tiles);
+}
+
+// Draws metatiles to the right, or down.
+static void draw_line(uint8_t count) {
+    static uint8_t tiles[2][2 * VIEW], attributes[2 * VIEW]; // two rows or columns
+    uint8_t x = ((uint8_t)line_x & 15) << 1, y = ((uint8_t)line_y & 15) << 1;
+    uint8_t i, block = 0;
+    count <<= 1;
+    for (i = 0; i != count; i++) {
+        if (!i || !((line_down ? (uint8_t)line_y : (uint8_t)line_x) & 3))
+            block = find_block(line_x, line_y);
+        read_cell(block, (uint8_t)line_x, (uint8_t)line_y);
+        attributes[i] = cell.attributes;
+        tiles[0][i] = cell.tiles[0];
+        tiles[1][i] = cell.tiles[2 - line_down];
+        i++;
+        attributes[i] = cell.attributes;
+        tiles[0][i] = cell.tiles[1 + line_down];
+        tiles[1][i] = cell.tiles[3];
+        if (line_down) line_y++;
+        else line_x++;
+    }
+    for (i = 0; i != 2; i++) {
+        VBK_REG = VBK_ATTRIBUTES;
+        put_tiles(x, y, count, attributes);
+        VBK_REG = VBK_TILES;
+        put_tiles(x, y, count, tiles[i]);
+        if (line_down) x++;
+        else y++;
     }
 }
 
@@ -146,11 +178,14 @@ static void enter_sector(uint8_t force) {
     asset_t area;
     uint8_t i, list;
 
-    if (!in_world(PLAYER.r.x, PLAYER.r.y)) return;
-    memcpy(&next, find_sector(PLAYER.r.x, PLAYER.r.y), sizeof(next));
+    const asset_t *region = region_at(PLAYER.r.x, PLAYER.r.y);
+
+    if (!region) return;
+    memcpy(&next, find_sector(region, PLAYER.r.x, (uint8_t)PLAYER.r.y), sizeof(next));
     if (!force && next.area != current.area) return; // only doors change area
     for (i = 0; i != 2; i++) {
         if (force || next.chr[i] != current.chr[i]) {
+            line_down = 0; // a column drawn ahead is no good any more
             pack_find(ASSET_TILESET, next.chr[i], &tilesets[i]);
             pack_load_chr_bank(next.chr[i], i ? 0x94 : 0x90);
         }
@@ -194,7 +229,7 @@ void screen_hide(palette_color_t colour) {
 }
 
 static void show(uint8_t back) {
-    uint8_t i, j;
+    uint8_t i;
     if (!hidden) screen_hide(0);
     enter_sector(back ? RETURN : ARRIVE);
     if (back) motion_return();
@@ -202,9 +237,11 @@ static void show(uint8_t back) {
         motion_arrive();
         way_back = PLAYER.r.facing ^ 2;
     }
-    for (j = 0; j != VIEW; j++)
-        for (i = 0; i != VIEW; i++)
-            draw_cell(PLAYER.r.x - VIEW_BEFORE + i, PLAYER.r.y - VIEW_BEFORE + j);
+    for (i = 0; i != VIEW; i++) {
+        line_begin(0);
+        line_y += i;
+        draw_line(VIEW);
+    }
     SPRITES_8x8;
     SHOW_BKG;
     present();
@@ -216,16 +253,16 @@ static void show(uint8_t back) {
 
 uint8_t world_collision(uint16_t x, uint16_t y) {
     KEEP_BANK;
-    cell_t cell;
-    read_cell(x, y, &cell);
+    read_cell(find_block(x, y), (uint8_t)x, (uint8_t)y);
     RESTORE_BANK;
     return cell.collision;
 }
 
 uint8_t world_in_list(uint16_t x, uint16_t y) {
     const sector_t *sector;
-    if (!in_world(x, y)) return 0;
-    sector = find_sector(x, y);
+    const asset_t *region = region_at(x, y);
+    if (!region) return 0;
+    sector = find_sector(region, x, (uint8_t)y);
     return sector->objects == current.objects && sector->area == current.area;
 }
 
@@ -256,25 +293,41 @@ uint8_t world_door(uint16_t x, uint16_t y, uint8_t enter) {
     return found;
 }
 
+// Only the row or column that comes into view is drawn. There is no time for a column in
+// the frame that begins to show it, so the next one is drawn ahead, in two halves.
 void world_advance(int8_t dx, int8_t dy) {
     KEEP_BANK;
-    uint8_t i;
+    uint8_t i, x, y, left = 0;
     if (dx | dy) {
         PLAYER.r.x += dx;
         PLAYER.r.y += dy;
         PLAYER.offset_x = -(dx << 4);
         PLAYER.offset_y = -(dy << 4);
         enter_sector(0);
+        left = VIEW;
         if (dx) {
-            draw_edge(dx > 0 ? RIGHT : LEFT);
+            x = line_down ? line_x : line_x + VIEW; // where the last line ended
+            y = line_y;
+            line_begin(1);
+            if (dx > 0) line_x += VIEW - 1;
+            if (x != (uint8_t)line_x || y != (uint8_t)(line_y + VIEW)) draw_line(VIEW);
+            line_begin(1);
+            line_x += dx > 0 ? VIEW : -1;
             // The next frame would begin while half of the sprites are moved.
             if (PLAYER.pace > 6) vsync();
         }
+        if (dy) {
+            line_begin(0);
+            if (dy > 0) line_y += VIEW - 1; // cannot be seen yet
+        }
     }
-    present();
-    // Both edges in one frame take too long. This one cannot be seen yet.
-    if (dy) draw_edge(dy > 0 ? DOWN : UP);
-    for (i = PLAYER.pace; i < 16; i += PLAYER.pace) present();
+    for (i = 0; i < 16; i += PLAYER.pace) {
+        present();
+        if (left) {
+            draw_line(PLAYER.pace > 4 ? VIEW : VIEW / 2);
+            left -= PLAYER.pace > 4 ? VIEW : VIEW / 2;
+        }
+    }
     RESTORE_BANK;
 }
 
@@ -306,9 +359,9 @@ void world_return(void) {
 
 void world_margin(void) {
     KEEP_BANK;
-    uint8_t i;
-    for (i = 0; i != VIEW; i++)
-        draw_cell(PLAYER.r.x + VIEW - VIEW_BEFORE, PLAYER.r.y - VIEW_BEFORE + i);
+    line_begin(1);
+    line_x += VIEW;
+    draw_line(VIEW);
     RESTORE_BANK;
 }
 
@@ -382,20 +435,17 @@ void world_init(void) {
 }
 
 void world_run(void) {
-    uint8_t keys, way, idle = 0, missed = 0, previous = J_SELECT;
+    uint8_t keys, pressed, button, way, idle = 0, missed = 0, previous = 0xFF;
     show(0);
     while (1) {
         keys = joypad() | missed;
         missed = 0;
-        if (keys & ~previous & J_SELECT) return;
-        if ((keys & ~previous & J_A) && !motion_busy) {
-            talk();
-            keys = joypad();
-        }
-        if ((keys & ~previous & J_START) && !motion_busy) {
-            command_menu();
-            keys = joypad();
-        }
+        button = motion_button(keys);
+        pressed = motion_busy ? 0 : keys & ~previous;
+        if (pressed & J_A) talk();
+        else if (pressed & J_START) command_menu();
+        else if ((pressed & (J_B | J_SELECT)) && button < BUTTON_RUN) command_button(button);
+        if (pressed) keys = joypad();
         previous = keys;
         way = NONE;
         if (keys & J_DOWN) way = DOWN;

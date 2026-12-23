@@ -58,21 +58,6 @@ uint8_t pack_byte(const asset_t *asset, uint16_t offset) {
     return value;
 }
 
-void pack_load_chr(uint8_t id) {
-    KEEP_BANK;
-    asset_t chr;
-    if (!pack_find(ASSET_CHR, id, &chr)) {
-        RESTORE_BANK;
-        return;
-    }
-    pack_map(&chr);
-    VBK_REG = VBK_BANK_1;
-    set_bkg_data(0, 128, chr.data);
-    set_bkg_data(128, 128, chr.data + 0x800);
-    VBK_REG = VBK_BANK_0;
-    RESTORE_BANK;
-}
-
 void pack_load_chr_bank(uint8_t bank, uint8_t page) {
     KEEP_BANK;
     asset_t chr;

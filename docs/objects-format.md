@@ -82,11 +82,18 @@ Wanderers are stopped by every object, solid or not **[code]**.
 | 0x2C | yes | no | conditional; loads CHR bank 0x74 |
 | 0x2D | yes | no | conditional |
 
+### Ticks
+
 A tick is 16 frames, the time of one player step. **[run]** Handlers run only
 while the object is on or near the screen. **[code]** Measured over 375 ticks
 each, 0x11 stepped 47 times and 0x12 139 times (some tries are blocked). A
 wanderer never enters a sector with another object list, solid terrain or
 another object, and never leaves the screen by walking. **[code]**
+
+While the button for "Run" is held, ticks take 8 frames, for everything on the map:
+people walk and decide twice as often too, also when the player stands still. **[run]**
+This is so on foot only, but also in scripts; the chance of a battle is still counted by
+the step. **[code]**
 
 The walking test compared each placed type with the object present and removed,
 79 objects in all. It covered every placed type except 0x25, whose only object

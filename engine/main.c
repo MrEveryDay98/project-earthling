@@ -40,8 +40,5 @@ void main(void) {
     music_init();
     title_run();
     world_init();
-    while (1) {
-        world_run();
-        viewer_run();
-    }
+    world_run();
 }

@@ -75,7 +75,6 @@ void pack_read(uint8_t type, uint8_t id, uint16_t offset, void *to, uint8_t leng
 uint8_t pack_byte(const asset_t *asset, uint16_t offset);
 // Maps the asset's bank so asset->data can be read directly.
 void pack_map(const asset_t *asset);
-void pack_load_chr(uint8_t id); // 256 tiles into VRAM bank 1; safe in banked code
 // Copies one 64-tile NES CHR bank to VRAM bank 1 at address (page << 8). With the
 // display on it waits for vertical blank.
 void pack_load_chr_bank(uint8_t bank, uint8_t page);

@@ -58,7 +58,14 @@ typedef struct {
     uint32_t earned; // in battles since the last report
     uint16_t home_x, home_y; // where the party last reported
     uint8_t home_facing, home_song;
+    uint8_t setup[3]; // see below
 } state_t;
+
+// Indexes of state.setup: what B and SELECT do on the map, and how long battles
+// show their messages, from 0 (short) to SPEEDS - 1.
+enum { SETUP_B, SETUP_SELECT, SETUP_SPEED };
+enum { BUTTON_STATE, BUTTON_MAP, BUTTON_RUN, BUTTON_NONE };
+#define SPEEDS 5
 
 extern state_t state;
 

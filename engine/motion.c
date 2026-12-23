@@ -467,10 +467,19 @@ static void move_player(uint8_t wanted) {
     }
 }
 
+uint8_t motion_button(uint8_t keys) BANKED {
+    uint8_t what = BUTTON_NONE;
+    if (keys & J_B) what = state.setup[SETUP_B];
+    else if (keys & J_SELECT) what = state.setup[SETUP_SELECT];
+    if (vehicle == ON_FOOT) PLAYER.pace = what == BUTTON_RUN ? 2 : 1;
+    return what;
+}
+
 // Moves everything by a tick. Returns whether there was anything to move.
 static uint8_t tick(uint8_t wanted) {
     warped = finished = touched = waiting = 0;
     way = NOWHERE;
+    motion_button(joypad());
     move_paths();
     move_player(wanted);
     if (warped) return 1;

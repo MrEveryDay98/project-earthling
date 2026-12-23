@@ -14,9 +14,7 @@ void world_music(uint8_t song); // 0 = keep playing
 void world_tiles(uint8_t bank); // the map's, or one CHR bank for all of them
 void world_margin(void); // draws what a shaking picture shows on its right
 void world_init(void); // puts the player where the state says
-// Both run until SELECT is pressed.
-void world_run(void);
-void viewer_run(void) BANKED;
+void world_run(void); // does not end
 
 void dialogue_init(void);
 void dialogue_colours(void);

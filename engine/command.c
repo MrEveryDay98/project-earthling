@@ -744,27 +744,87 @@ static void check(void) {
         dialogue_show(MESSAGE_NO_PROBLEM);
 }
 
-static const char *const commands[] = {"Goods", "PSI", "State", "Check"};
+#define CHAR_RING 0x94 // and then the filled one
+
+static const char *const settings[] = {"B button", "SELECT button", "Message speed"};
+static const char *const functions[] = {"State", "Map", "Run"};
+static const uint8_t function_columns[] = {0, 7, 13};
+
+static void setup(void) {
+    uint8_t keys = 0, line = 0, at = state.setup[0], i, y, count;
+    memset(row, CHAR_SPACE, sizeof(row));
+    dialogue_open_page();
+    menu_write(row, "Setup");
+    for (y = 0; y != PAGE_ROWS - 1; y++) draw_row(y);
+    menu_write(row, "Press A to change.");
+    draw_row(y);
+    do {
+        if (keys & J_UP) line = line ? line - 1 : 2;
+        if (keys & J_DOWN) line = line == 2 ? 0 : line + 1;
+        count = line == SETUP_SPEED ? SPEEDS : BUTTON_NONE;
+        if (at >= count) at = count - 1;
+        if ((keys & J_LEFT) && at) at--;
+        if ((keys & J_RIGHT) && at + 1 != count) at++;
+        if (keys & J_A) state.setup[line] = at;
+        if (keys & (J_UP | J_DOWN | J_LEFT | J_RIGHT)) sound_play(SOUND_MOVE);
+        if (keys & J_A) sound_play(SOUND_PRESS);
+        for (y = 0; y != 3; y++) {
+            menu_write(row, settings[y]);
+            draw_row(3 + 4 * y);
+            count = y == SETUP_SPEED ? SPEEDS : BUTTON_NONE;
+            for (i = 0; i != count; i++) {
+                uint8_t *to = row + (y == SETUP_SPEED ? 3 * i : function_columns[i]);
+                *to++ = cursor_up[y == line && i == at];
+                *to++ = CHAR_RING + (i == state.setup[y]);
+                if (y == SETUP_SPEED) *to = CHAR_ZERO + 1 + i;
+                else menu_write(to, functions[i]);
+            }
+            draw_row(4 + 4 * y);
+        }
+        keys = menu_pressed();
+    } while (!(keys & (J_B | J_START)));
+    sound_play(SOUND_PRESS);
+}
+
+void command_button(uint8_t what) BANKED {
+    sound_play(SOUND_PRESS);
+    while (joypad()) vsync();
+    if (what == BUTTON_STATE) {
+        party_state();
+        HIDE_WIN;
+    } else if (map_here()) {
+        map_run();
+    } else {
+        dialogue_show(MESSAGE_NO_MAP);
+        dialogue_close();
+    }
+    actors_redraw();
+    while (joypad()) vsync();
+}
+
+#define COMMANDS 5
+static const char *const commands[COMMANDS] = {"Goods", "PSI", "State", "Check", "Setup"};
 
 void command_menu(void) BANKED {
     uint8_t what, i = 0;
     sound_play(SOUND_PRESS);
     dialogue_show_cash();
     write_status();
-    menu_keep_open(DIALOGUE_ROWS);
+    menu_keep_open(COMMANDS);
     do {
-        menu_open(DIALOGUE_ROWS);
-        titles(DIALOGUE_ROWS, "Command");
+        menu_open(COMMANDS);
+        titles(COMMANDS, "Command");
         resume = i;
-        for (i = 0; i != 4; i++) menu_write(menu_text[i] + 1, commands[i]);
-        i = pick_row(0, 4, 0);
+        for (i = 0; i != COMMANDS; i++) menu_write(menu_text[i] + 1, commands[i]);
+        i = pick_row(0, COMMANDS, 0);
         what = DO_NOTHING;
         resume = 0;
         if (i == 0) what = goods();
         if (i == 1) what = psi();
-        if (i == 2) {
-            party_state();
-            menu_keep_open(DIALOGUE_ROWS);
+        if (i == 2 || i == 4) {
+            if (i == 2) party_state();
+            else setup();
+            menu_keep_open(COMMANDS);
         }
         if (i == 3) what = DO_CHECK;
     } while (what == DO_NOTHING && i != MENU_CANCEL);

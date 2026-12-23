@@ -178,11 +178,19 @@ class EngineTest(unittest.TestCase):
         self.assertEqual([machine.press("right") for _ in range(3)], [False, False, True])
         self.assertEqual((machine.model.x, machine.model.y), fixture.DOOR[2:])
         machine.check(self)
-        machine.gb.button("select", 5)  # to the tile viewer and back
+        machine.gb.button("select", 5)  # to the town map and back
         machine.gb.tick(60, False)
-        machine.gb.button("select", 5)
+        machine.gb.button("b", 5)
         machine.gb.tick(90, False)
         machine.check(self)
+
+    def test_far_east(self):
+        """Columns from 512 on, just below a row of sectors that belong to another area."""
+        machine = self.start(fixture.build(), start=(700, 130))
+        machine.check(self)
+        for key in ("right", "down", "left", "left"):
+            machine.press(key)
+            machine.check(self)
 
     def test_story(self):
         x, y = fixture.KEEPER
@@ -226,14 +234,17 @@ class EngineTest(unittest.TestCase):
         rom = fixture.build()
         prg = bytearray(rom.prg)
         prg[0x20126] = 3 << 1  # the door turns the player to the left
-        gb = self.start(dataclasses.replace(rom, prg=bytes(prg)), start=(x - 1, y)).gb
-        gb.button_press("right")
-        gb.tick(150, False)
-        self.assertAt(gb, inside)
-        gb.button_release("right")
-        gb.tick(4, False)
-        self.answer(gb, "right")
-        self.assertAt(gb, (inside[0] + 1, inside[1]))
+        for keys in ("right",), ("b", "right"):  # walking and running
+            gb = self.start(dataclasses.replace(rom, prg=bytes(prg)), start=(x - 1, y)).gb
+            for key in keys:
+                gb.button_press(key)
+            gb.tick(150, False)
+            self.assertAt(gb, inside)
+            for key in keys:
+                gb.button_release(key)
+            gb.tick(4, False)
+            self.answer(gb, "right")
+            self.assertAt(gb, (inside[0] + 1, inside[1]))
 
     def test_black_while_loading(self):
         gb = self.start(fixture.build(), start=(fixture.DOOR[0] - 1, fixture.DOOR[1])).gb
@@ -380,8 +391,10 @@ class EngineTest(unittest.TestCase):
             fixture.SOUP, fixture.STICK, fixture.CLUB, fixture.WHISTLE, fixture.FEATHER)).gb
         cursor = text.char(0xFF)
         self.answer(gb, "left")
-        self.assertEqual(self.answer(gb, "start"), [cursor + "Goods", " PSI", " State", " Check"])
-        self.assertEqual(self.rows(gb, 7, 1), [" Name      15   5"])
+        self.answer(gb, "start")
+        self.assertEqual(self.rows(gb, 1, 5), [
+            cursor + "Goods", " PSI", " State", " Check", " Setup"])
+        self.assertEqual(self.rows(gb, 8, 1), [" Name      15   5"])
         self.answer(gb, "a")
         self.assertEqual(self.rows(gb, 1, 8), [
             cursor + "Soup", " Stick", " Club", " Whistle", " Feather", "", "", ""])
@@ -448,6 +461,81 @@ class EngineTest(unittest.TestCase):
         self.answer(gb, "a")
         self.answer(gb, "up")
         self.assertEqual(self.answer(gb, *menu)[0], "All is well.")
+
+    def setup_page(self, gb):
+        rows = self.rows(gb, 1, 16)
+        self.assertEqual((rows[0], rows[3], rows[7], rows[11]),
+                         ("Setup", "B button", "SELECT button", "Message speed"))
+        return [rows[i].replace(text.char(0xFF), ">").replace(text.char(0x94), "o")
+                .replace(text.char(0x95), "*") for i in (4, 8, 12)]
+
+    def test_setup(self):
+        gb = self.start(fixture.build(), actors=True).gb
+        self.keys(gb, "start", "up", "down", "down", "down", "down", "a")
+        self.assertEqual(self.setup_page(gb), [
+            " oState oMap >*Run", " oState *Map  oRun", " o1 o2 *3 o4 o5"])
+        self.keys(gb, "left", "left", "left", "a", "down", "a", "right", "right", "right", "a",
+                  "down", "right", "a", "down", "up", "right", "right", "a")
+        self.assertEqual(self.setup_page(gb), [
+            " *State oMap  oRun", " oState oMap  *Run", " o1 o2 o3 o4>*5"])
+        self.assertIsNone(self.answer(gb, "b", "b"))
+        self.keys(gb, "b")
+        self.assertEqual(self.rows(gb, 1, 2), ["Name     Level  1", "HP         15/ 40"])
+        self.assertIsNone(self.answer(gb, "b"))
+
+    def test_message_speed(self):
+        def frames(presses):
+            """How long the first message of a battle stays."""
+            gb = self.start(fights.with_statue(fixture.build(), fights.BLOBS), actors=True).gb
+            self.keys(gb, "start", *["down"] * 4, "a", "down", "down", *presses, "a", "b",
+                      "b", "left")
+            gb.button("a", 4)
+            count = 0
+            for _ in range(900):
+                gb.tick(1, False)
+                shown = "\n".join(self.rows(gb, 0, 9)) if gb.memory[0xFF40] & 0x20 else ""
+                count += "Blob A is here." in shown and "Blob B" not in shown
+            return count
+        self.assertAlmostEqual(frames(("right", "right")) - frames(("left", "left")), 64, delta=4)
+
+    def test_running(self):
+        """B makes steps twice as fast, and what comes into view is drawn in time."""
+        def pixels(gb):
+            return gb.screen.ndarray[:, :, :3].copy()
+
+        def walk(machine, *keys):
+            """Holds the keys for four steps. Returns when each ends, and the pictures."""
+            gb, ends, pictures = machine.gb, [], []
+            for key in keys:
+                gb.button_press(key)
+            before = gb.memory[0xFF43], gb.memory[0xFF42]
+            for frame in range(80):
+                gb.tick(1, True)
+                at = gb.memory[0xFF43], gb.memory[0xFF42]
+                if at != before and not at[0] & 15 and not at[1] + 8 & 15:
+                    ends.append(frame)
+                pictures.append((before, pixels(gb)))  # drawn before the scroll moved on
+                before = at
+                if len(ends) == 3 and frame == ends[2] + 4:  # during the last step
+                    for key in keys:
+                        gb.button_release(key)
+            gb.tick(30, False)
+            return ends, pictures
+
+        for key in ("up", "left"):
+            seen = []
+            for keys, frames in ((key,), 16), ((key, "b"), 8):
+                machine = self.start(fixture.build())
+                ends, pictures = walk(machine, *keys)
+                lengths = [b - a for a, b in zip(ends, ends[1:])]
+                self.assertEqual(lengths, [frames] * 3)
+                for _ in ends:
+                    machine.model.step(key)
+                machine.check(self)
+                seen.append(dict(pictures))
+            for at, picture in seen[1].items():
+                picture[56:88, 64:96] = seen[0][at][56:88, 64:96]  # the player's legs
+                self.assertTrue((picture == seen[0][at]).all(), at)
 
     def keyboard(self, gb, word, rows=len(fixture.LETTERS)):
         """Types a word, starting with the cursor on the first letter, and goes back there."""
@@ -576,7 +664,7 @@ class EngineTest(unittest.TestCase):
         self.keys(gb, "down", "a")
         self.assertEqual(gb.memory[0xFF42], ((y + 1) * 16 - 72) & 255)
         self.keys(gb, "start")
-        self.assertEqual(self.rows(gb, 7, 1)[0].split()[0], "Eve")
+        self.assertEqual(self.rows(gb, 8, 1)[0].split()[0], "Eve")
         gb.stop(save=False)
         machine.switch_on()
         self.keys(machine.gb, "a", "a", "a", "a")
@@ -757,7 +845,7 @@ class EngineTest(unittest.TestCase):
         gb.tick(200, False)
         x, y = fixture.PLACES[5][1]
         self.assertAt(gb, (x, y - 23))
-        self.assertEqual(self.answer(gb, "start") and self.rows(gb, 7, 1)[0].split()[-1], "3")
+        self.assertEqual(self.answer(gb, "start") and self.rows(gb, 8, 1)[0].split()[-1], "3")
 
     def test_failed_teleport(self):
         soot = fixture.SOOT_TILES + 4 - 128
@@ -888,7 +976,7 @@ class EngineTest(unittest.TestCase):
         for button, night in ((None, 90 + 216), ("b", 90 + 30)):
             gb = self.start(rom, actors=True, start=(x, y + 1)).gb
             self.answer(gb, "up", "start")
-            self.assertEqual(self.rows(gb, 7, 1), [" Name      15   5"])
+            self.assertEqual(self.rows(gb, 8, 1), [" Name      15   5"])
             self.answer(gb, "b")
             gb.button("a", 4)
             dark = longest = 0
@@ -902,7 +990,7 @@ class EngineTest(unittest.TestCase):
             self.assertAlmostEqual(longest, night, delta=45)
             self.assertAt(gb, fixture.WARP_TO)
             self.answer(gb, "start")
-            self.assertEqual(self.rows(gb, 7, 1), [" Name      40   9"])
+            self.assertEqual(self.rows(gb, 8, 1), [" Name      40   9"])
 
     def test_large_member(self):
         x, y = fixture.GIANT
@@ -1436,11 +1524,11 @@ class EngineTest(unittest.TestCase):
         gb.tick(100, False)
         gb.button("a", 4)
         gb.tick(40, False)
-        gb.button("select", 5)  # the tile viewer
+        gb.button("select", 5)  # the town map
         gb.tick(60, False)
         listen(100)
         check_first_song()
-        gb.button("select", 5)
+        gb.button("b", 5)
         gb.tick(90, False)
 
         for _ in range(3):  # through the door, to the other song

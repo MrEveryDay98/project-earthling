@@ -105,12 +105,33 @@ run the way the player faces.
 - Sounds: 1 at $07F4 at the start, 2 at $07F0 for a failure, 1 at $07F3 before the blue
   screen. The music is off until the end.
 
+## Setup
+
+The last command of the menu has four settings, which are saved with the game. **[run]**
+
+| Address | Setting | Values | New game |
+|---|---|---|---|
+| `$743C` | B button | 08 run, 20 town map, 80 state | 08 |
+| `$743D` | START button | the same | 20 |
+| `$743E` | SELECT button | the same | 80 |
+| `$743F` | speed of messages in battle, 1-5 | 08, 10, 20, 40, 80 | 20 |
+
+- A battle message stays for `$7418` frames: 01, 11, 21, 31 or 41 (hexadecimal).
+- The buttons work whenever A would open the command menu. B counts before SELECT if
+  both are held. The map needs no item. **[code]** Indoors there is only message 1742.
+  **[run]**
+- "Run" works while its button is held, see "Ticks" in
+  [objects-format.md](objects-format.md).
+
 ## In the port
 
 START opens the menu (`engine/command.c`). A talks, and
 checks what does not answer. A few things that answer have to be checked as well, two
 of them to finish the game; for these the menu has Check. The state page shows PSI on
 further pages with A, and other members with left and right.
+
+START always opens the menu, so Setup has only B (run in a new game) and SELECT (town
+map). `state.setup` holds the choices.
 
 - 26: steps sideways at full speed take two frames instead of one, so all of it can take
   a second longer. With soft flashes the picture neither turns grey nor shakes.

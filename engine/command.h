@@ -5,5 +5,6 @@
 
 // Opens it over the world, and carries out what the player picks.
 void command_menu(void) BANKED;
+void command_button(uint8_t what) BANKED; // BUTTON_STATE or BUTTON_MAP
 
 #endif

@@ -5,7 +5,7 @@
 #include "pack.h"
 
 // Increase when state_t changes, so that older saves are not misread.
-#define SAVE_VERSION 6
+#define SAVE_VERSION 7
 
 typedef struct {
     char magic[4];
@@ -44,6 +44,9 @@ void state_new(void) {
                   sizeof(character_t));
     pack_read(ASSET_RULES, 0, RULES_HERBS, &state.herbs, 1);
     pack_read(ASSET_RULES, 0, RULES_STORY, state.story, sizeof(state.story));
+    state.setup[SETUP_B] = BUTTON_RUN;
+    state.setup[SETUP_SELECT] = BUTTON_MAP;
+    state.setup[SETUP_SPEED] = SPEEDS / 2;
     state_set_home();
 }
 

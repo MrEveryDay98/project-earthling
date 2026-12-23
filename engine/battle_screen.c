@@ -15,7 +15,8 @@
 #define MAX_ROWS 3 // members shown
 #define FLOOR 9 // enemies stand here if the party's box leaves room
 
-#define SHOWN_FRAMES 33 // a message stays at least this long
+// A message stays at least this long.
+#define SHOWN_FRAMES ((uint8_t)(state.setup[SETUP_SPEED] << 4) + 1)
 
 #define BLANK CHAR_SPACE
 #define BORDER_TOP 0xDC
