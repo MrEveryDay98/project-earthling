@@ -72,6 +72,9 @@ Type 4 lets the player step onto it from any side and then takes them away, as i
 from there. Doors have no lock: the story keeps ways shut with people and with the
 two blocks above. The port opens type 4 without the step.
 
+After any warp, a key held for the direction opposite to the new facing does nothing until
+it is released or another one is pressed, or stairs would lead back and forth. **[run]**
+
 ## Player and new game
 
 - `0x31E00`: 64-byte save state template. Offset 4: camera x, y; the player

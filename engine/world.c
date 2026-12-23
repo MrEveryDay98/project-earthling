@@ -67,6 +67,7 @@ static uint8_t actor_list; // the object list loaded
 static uint8_t fill_block;
 static palette_color_t colours[16]; // of the area
 static uint8_t hidden; // by screen_hide()
+static uint8_t way_back; // after a warp, held keys for it do nothing
 
 #define MESSAGE_NOBODY_THERE 901
 
@@ -197,7 +198,10 @@ static void show(uint8_t back) {
     if (!hidden) screen_hide(0);
     enter_sector(back ? RETURN : ARRIVE);
     if (back) motion_return();
-    else motion_arrive();
+    else {
+        motion_arrive();
+        way_back = PLAYER.r.facing ^ 2;
+    }
     for (j = 0; j != VIEW; j++)
         for (i = 0; i != VIEW; i++)
             draw_cell(PLAYER.r.x - VIEW_BEFORE + i, PLAYER.r.y - VIEW_BEFORE + j);
@@ -378,7 +382,7 @@ void world_init(void) {
 }
 
 void world_run(void) {
-    uint8_t keys, moved, idle = 0, missed = 0, previous = J_SELECT;
+    uint8_t keys, way, idle = 0, missed = 0, previous = J_SELECT;
     show(0);
     while (1) {
         keys = joypad() | missed;
@@ -393,12 +397,15 @@ void world_run(void) {
             keys = joypad();
         }
         previous = keys;
-        moved = 0;
-        if (keys & J_DOWN) moved = motion_step(DOWN);
-        else if (keys & J_UP) moved = motion_step(UP);
-        else if (keys & J_LEFT) moved = motion_step(LEFT);
-        else if (keys & J_RIGHT) moved = motion_step(RIGHT);
-        if (moved) continue;
+        way = NONE;
+        if (keys & J_DOWN) way = DOWN;
+        else if (keys & J_UP) way = UP;
+        else if (keys & J_LEFT) way = LEFT;
+        else if (keys & J_RIGHT) way = RIGHT;
+        if (way != way_back) {
+            way_back = NONE;
+            if (way != NONE && motion_step(way)) continue;
+        }
         present();
         if (!(++idle & 15)) missed = effect_quake(); // standing still takes ticks too
     }

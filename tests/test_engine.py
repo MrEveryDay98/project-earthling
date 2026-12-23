@@ -221,6 +221,20 @@ class EngineTest(unittest.TestCase):
             self.answer(machine.gb, "up")
             self.assertAt(machine.gb, (machine.model.x, machine.model.y - any_side))
 
+    def test_way_back(self):
+        x, y, *inside = fixture.DOOR
+        rom = fixture.build()
+        prg = bytearray(rom.prg)
+        prg[0x20126] = 3 << 1  # the door turns the player to the left
+        gb = self.start(dataclasses.replace(rom, prg=bytes(prg)), start=(x - 1, y)).gb
+        gb.button_press("right")
+        gb.tick(150, False)
+        self.assertAt(gb, inside)
+        gb.button_release("right")
+        gb.tick(4, False)
+        self.answer(gb, "right")
+        self.assertAt(gb, (inside[0] + 1, inside[1]))
+
     def test_black_while_loading(self):
         gb = self.start(fixture.build(), start=(fixture.DOOR[0] - 1, fixture.DOOR[1])).gb
         gb.button("right", 4)
