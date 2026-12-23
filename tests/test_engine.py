@@ -253,7 +253,7 @@ class EngineTest(unittest.TestCase):
 
         gb.stop(save=True)
         machine.switch_on()
-        self.answer(machine.gb, "down", "a")  # new game
+        self.answer(machine.gb, "down", "down", "a")  # new game in the second slot
         self.assertEqual(machine.gb.memory[0xFF42], ((y + 1) * 16 - 72) & 255)
         self.answer(machine.gb, "up", "a")
         self.assertEqual(self.border(machine.gb), "$200")
@@ -406,6 +406,8 @@ class EngineTest(unittest.TestCase):
             gb.tick(1, False)
         self.assertEqual(globes, {128 + 16 * i for i in range(7)})
         self.keys(gb, "start")
+        self.assertEqual(self.slots(gb), ["Game 1", "Game 2", "Game 3"])
+        self.keys(gb, "a")
         self.assertEqual(self.whole_row(gb, 1)[4:10], "Who is")
         for row, letters in enumerate(fixture.LETTERS):
             self.assertEqual(self.whole_row(gb, 7 + 2 * row)[3:18], letters)
@@ -413,7 +415,7 @@ class EngineTest(unittest.TestCase):
     def test_naming(self):
         machine = self.start(fixture.build(), title=True, actors=True)
         gb = machine.gb
-        self.keys(gb, "a", "a", "a")
+        self.keys(gb, "a", "a", "a", "a")
         self.keys(gb, "start")  # nothing typed yet
         self.assertEqual(self.whole_row(gb, 2)[4:13], "this one?")
         self.keyboard(gb, fixture.TAKEN[0])
@@ -455,14 +457,14 @@ class EngineTest(unittest.TestCase):
         x, y = fixture.SHOP
         machine = self.start(fixture.build(), title=True, actors=True, start=(x, y + 1))
         gb = machine.gb
-        self.keys(gb, "a", "a", "a")
-        # The way back: from the second question to the first, then to the title.
+        self.keys(gb, "a", "a", "a", "a")
+        # The way back: from the second question to the first, then to the slots.
         self.keyboard(gb, "Al")
         self.keys(gb, "start", *["down"] * 5, "a")
         self.assertEqual(self.whole_row(gb, 5)[6:13], "Al?????")
         self.keys(gb, *["down"] * 5, "a")
-        self.assertEqual(gb.memory[0xFF40] & 0x22, 2)
-        self.keys(gb, "a")
+        self.assertEqual(self.slots(gb), ["Game 1", "Game 2", "Game 3"])
+        self.keys(gb, "down", "a")  # the second
         self.assertEqual(self.whole_row(gb, 5)[6:13], "???????")
         self.name_everybody(gb, "Eve", "Bea", "Cy", "Dan", "Leek")
         self.keys(gb, "a", "start", "up", "a", "down", "a", "a")  # START skips the prologue
@@ -470,21 +472,80 @@ class EngineTest(unittest.TestCase):
         machine.switch_on()
         gb = machine.gb
         self.keys(gb, "a", "a", "a")
-        self.assertEqual([self.whole_row(gb, y)[5:14] for y in (7, 9)],
-                         [text.char(0xFF) + "Continue", " New game"])
-        self.keys(gb, "a")
+        self.assertEqual(self.slots(gb), ["Game 1", "Eve Lvl 1", "Game 3"])
+        self.assertEqual([self.whole_row(gb, y)[1:18].rstrip() for y in (1, 5, 6)],
+                         [text.char(0xFF) + "Start up", " Continue", " Copy   Erase"])
+        self.keys(gb, "down", "a")
         self.assertEqual(gb.memory[0xFF42], ((y + 1) * 16 - 72) & 255)
         self.keys(gb, "start")
         self.assertEqual(self.rows(gb, 7, 1)[0].split()[0], "Eve")
         gb.stop(save=False)
         machine.switch_on()
-        self.keys(machine.gb, "a", "a", "a", "down", "a")
+        self.keys(machine.gb, "a", "a", "a", "a")
         self.assertEqual(self.whole_row(machine.gb, 5)[6:13], "???????")
+
+    def slots(self, gb):
+        frame = str.maketrans("", "", "".join(map(text.char, (0xDB, 0xDC, 0xDD))))
+        return [" ".join(self.whole_row(gb, y).replace(text.char(0xDC), " ").translate(frame).split())
+                for y in (0, 4, 8)]
+
+    def test_three_saved_games(self):
+        x, y = fixture.SHOP
+        machine = self.start(fixture.build(), title=True, actors=True, start=(x, y + 1))
+
+        def switch(gb):
+            gb.stop(save=True)
+            machine.switch_on()
+            self.keys(machine.gb, "a", "a", "a")
+            return machine.gb
+        gb = machine.gb
+        self.keys(gb, "a", "a", "a")
+        for i, name in enumerate(("Eve", "Al", "Bo")):
+            self.keys(gb, *["down"] * 2 * i, "a")
+            self.name_everybody(gb, name, "Bea", "Cy", "Dan", "Leek")
+            self.keys(gb, "a", "start", "up", "a", "down", "a", "a")  # buys and saves
+            gb = switch(gb)
+        everyone = ["Eve Lvl 1", "Al Lvl 1", "Bo Lvl 1"]
+        self.assertEqual(self.slots(gb), everyone)
+        self.keys(gb, "right", "a")  # there is no room for a copy
+        self.assertEqual(self.slots(gb), everyone)
+        self.assertEqual(self.whole_row(gb, 14).strip(), "")
+        for answer in (("a",), ("b",)):  # "no" comes first
+            self.keys(gb, "down", "down", "right", "right", "a")
+            self.assertEqual(self.whole_row(gb, 14)[3:12], "Erase it?")
+            self.keys(gb, *answer)
+            self.assertEqual(self.slots(gb), everyone)
+            self.keys(gb, "up", "up")
+        self.keys(gb, "down", "down", "right", "right", "a", "left", "a")
+        self.assertEqual(self.slots(gb), ["Eve Lvl 1", "Game 2", "Bo Lvl 1"])
+        self.keys(gb, "down", "down", "right", "a", "b")  # the third one's copy, given up
+        self.assertEqual(self.slots(gb), ["Eve Lvl 1", "Game 2", "Bo Lvl 1"])
+        self.keys(gb, "right", "a")
+        self.assertEqual(self.whole_row(gb, 14)[5:14], "To which?")
+        self.assertEqual(self.whole_row(gb, 5)[1:10], text.char(0xFF) + "Start up")
+        self.keys(gb, "a")
+        gb = switch(gb)
+        self.assertEqual(self.slots(gb), ["Eve Lvl 1", "Bo Lvl 1", "Bo Lvl 1"])
+        # Playing on and saving changes only that game.
+        self.keys(gb, "down", "down", "a")
+        self.assertEqual(gb.memory[0xFF42], ((y + 1) * 16 - 72) & 255)
+        self.keys(gb, "up", "a")
+        self.assertEqual(self.border(gb), "$310")
+        self.keys(gb, "down", "a", "a")
+        gb = switch(gb)
+        for moves, cash in ((("a",), "$310"), (("down", "down", "a"), "$420"),
+                            (("down",) * 4 + ("a",), "$310")):
+            self.keys(gb, *moves, "up", "a")
+            self.assertEqual(self.border(gb), cash)
+            gb.stop(save=False)
+            machine.switch_on()
+            gb = machine.gb
+            self.keys(gb, "a", "a", "a")
 
     def test_players_name(self):
         x, y = fixture.CLERK
         gb = self.start(fixture.build(), title=True, actors=True, start=(x, y + 1)).gb
-        self.keys(gb, "a", "a", "a")
+        self.keys(gb, "a", "a", "a", "a")
         self.name_everybody(gb, "Eve", "Bea", "Cy", "Dan", "Leek")
         self.keys(gb, "a", "start", "up", "a")
         self.assertEqual(self.whole_row(gb, 2)[1:19].strip(), "?" * 17)

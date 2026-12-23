@@ -30,6 +30,19 @@ A list of CHR banks has six bytes for the mapper's registers: two 2 KiB banks fo
 then four 1 KiB banks for the background's tiles 0-255. All text uses palette 2. The globe
 is 4x4 sprite tiles at pixel (88, 87) and changes every 10 frames. **[run]**
 
+## Saved games
+
+The title leads to three boxes, one per slot. The texts are in the block copied from PRG
+0x33800, which the next section describes. **[run]**
+
+- A used slot shows the name and level of character 1, and offers to continue, copy or
+  erase. An empty one starts a new game, which is later saved there.
+- Copying asks for an empty slot, chosen with up and down; B gives up. Erasing asks
+  "yes" or "no", with "yes" first.
+- The slots are 768 bytes each at `$7700`, `$7A00` and `$7D00`, the running game at
+  `$7400`. The byte at +2 is 0xB0 plus the slot's number, and the one at +3 is 0 in an
+  erased slot.
+
 ## Naming screen
 
 The code and its texts are copied from PRG 0x33800 to `$6000-$67FF`, and the windows
@@ -94,8 +107,8 @@ and `engine/picture.c` show them.
 - Nothing is scaled. The rows between logo and notice are fewer, and the line on the
   credits screens ends sooner.
 - A, B and START all skip a screen, and the pictures change without fading.
-- There is one saved game, so the choice is only "Continue" or "New game", and appears
-  only if something is saved. The way back from the first question leads to the title.
+- "Erase" starts on "no". A slot needs two lines, as the three options don't fit in one.
+- Each game is stored twice, with a checksum: 6 x 711 of the cartridge's 8192 bytes.
 - The texts are wrapped again to 18 columns, and START skips them.
 - The map is larger than the screen. It opens around the marker, and the D-pad moves it.
   A and START close it too. Then the people nearby start from their first places again.
@@ -109,6 +122,8 @@ and `engine/picture.c` show them.
   original's marker, which was off in the port at that moment.
 - On the naming screen, 1665 random button presses in 7 runs gave the same question,
   entry and place in it after each press. The last page was only compared by eye.
+- The screen with the slots was compared by eye. An automated test fills all three,
+  copies, erases and plays on.
 - The marker was compared at 16 random places, 9 in area 1 and 7 in area 2: the same
   pixel in all of them. In 5 places in four other areas the original shows no map; the
   port does the same in the 3 of them that were tried.

@@ -19,6 +19,7 @@
 
 #define SPACE CHAR_SPACE
 #define QUESTION_MARK 0xA2 // stands for a letter still missing
+#define QUESTION "\x22" // the same for label()
 #define BULLET 0xC0
 #define COMMA 0xAC
 #define FULL_STOP 0xAE
@@ -407,13 +408,13 @@ static void spin_globe(const picture_t *picture, uint8_t frame) {
 }
 
 // Returns 0 if there is no title.
-static uint8_t show_title(uint8_t credits) {
+static uint8_t show_title(void) {
     static picture_t picture;
     uint8_t i, frame = 0, frames;
     asset_t asset;
     if (!pack_find(ASSET_PICTURE, PICTURE_TITLE, &asset)) return 0;
     held = 0xFF;
-    for (i = PICTURE_PRODUCER; credits && i != PICTURE_TITLE; i++) {
+    for (i = PICTURE_PRODUCER; i != PICTURE_TITLE; i++) {
         if (!picture_show(i, &picture)) continue;
         music_play(picture.song);
         wait(320);
@@ -433,36 +434,151 @@ static uint8_t show_title(uint8_t credits) {
     return 1;
 }
 
-// Returns whether the player wants a new game.
-static uint8_t choose_game(void) {
-    uint8_t fresh = 0, keys;
+// The saved games, one box each. A used one offers CONTINUE, COPY and ERASE, an
+// empty one only a new game, which counts as CONTINUE.
+enum { CONTINUE, COPY, ERASE };
+#define SLOT_HEIGHT 4
+#define SLOT_ROW(slot) ((uint8_t)((slot) * SLOT_HEIGHT))
+#define QUESTION_ROW (SLOTS * SLOT_HEIGHT + 1)
+#define NONE 0xFF
+
+static uint8_t used[SLOTS];
+
+// Overwrites the state with that of the last used slot.
+static void draw_slots(void) {
+    uint8_t slot, y, level;
+    clear();
+    for (slot = 0; slot != SLOTS; slot++) {
+        y = SLOT_ROW(slot);
+        box(0, y, WIDTH, SLOT_HEIGHT);
+        used[slot] = state_load(slot);
+        if (used[slot]) {
+            level = state.characters[0].level;
+            write(2, y, state.characters[0].name);
+            label(12, y, "Lvl");
+            if (level > 9) set_win_tile_xy(16, y, CHAR_ZERO + level / 10);
+            set_win_tile_xy(17, y, CHAR_ZERO + level % 10);
+            label(2, y + 1, "Continue");
+            label(2, y + 2, "Copy");
+            label(9, y + 2, "Erase");
+        } else {
+            label(2, y, "Game");
+            set_win_tile_xy(7, y, CHAR_ZERO + 1 + slot);
+            label(2, y + 1, "Start up");
+        }
+    }
+}
+
+static void point(uint8_t slot, uint8_t option, uint8_t character) {
+    set_win_tile_xy(option == ERASE ? 8 : 1, SLOT_ROW(slot) + (option ? 2 : 1), character);
+}
+
+// Returns the empty slot that the player picks, or NONE.
+static uint8_t pick_empty(void) {
+    uint8_t slot = 0, i, keys;
+    while (used[slot])
+        if (++slot == SLOTS) return NONE;
+    box(3, QUESTION_ROW, 14, 3);
+    label(5, QUESTION_ROW + 1, "To which" QUESTION);
+    while (1) {
+        point(slot, CONTINUE, CHAR_CURSOR);
+        keys = pressed();
+        if (keys & (J_A | J_START)) return slot;
+        if (keys & J_B) return NONE;
+        if (!(keys & (J_UP | J_DOWN))) continue;
+        point(slot, CONTINUE, SPACE);
+        i = slot;
+        do {
+            i += keys & J_UP ? -1 : 1;
+        } while (i < SLOTS && used[i]);
+        if (i < SLOTS) slot = i;
+    }
+}
+
+static uint8_t agree(void) {
+    uint8_t yes = 0, keys;
+    box(1, QUESTION_ROW, 18, 4);
+    label(3, QUESTION_ROW + 1, "Erase it" QUESTION);
+    label(5, QUESTION_ROW + 2, "Yes");
+    label(12, QUESTION_ROW + 2, "No");
+    while (1) {
+        set_win_tile_xy(4, QUESTION_ROW + 2, yes ? CHAR_CURSOR : SPACE);
+        set_win_tile_xy(11, QUESTION_ROW + 2, yes ? SPACE : CHAR_CURSOR);
+        keys = pressed();
+        if (keys & J_LEFT) yes = 1;
+        if (keys & J_RIGHT) yes = 0;
+        if (keys & (J_A | J_START)) return yes;
+        if (keys & J_B) return 0;
+    }
+}
+
+// Sets state_slot. Returns whether it holds a game, which is then loaded.
+static uint8_t choose_slot(void) {
+    uint8_t slot = 0, option = CONTINUE, to, keys;
     HIDE_SPRITES;
     open_window();
-    box(3, 6, 14, 5);
-    label(6, 7, "Continue");
-    label(6, 9, "New game");
+    draw_slots();
     held = 0xFF;
-    do {
-        set_win_tile_xy(5, 7, fresh ? SPACE : CHAR_CURSOR);
-        set_win_tile_xy(5, 9, fresh ? CHAR_CURSOR : SPACE);
+    while (1) {
+        point(slot, option, CHAR_CURSOR);
         keys = pressed();
-        if (keys & J_UP) fresh = 0;
-        if (keys & J_DOWN) fresh = 1;
-    } while (!(keys & (J_A | J_START)));
-    return fresh;
+        if (!keys) continue;
+        if (keys & (J_A | J_START)) {
+            if (option == CONTINUE) break;
+            if (option == ERASE) {
+                if (agree()) state_erase(slot);
+            } else {
+                to = pick_empty();
+                if (to != NONE) {
+                    state_load(slot);
+                    state_slot = to;
+                    state_save();
+                }
+            }
+            option = CONTINUE;
+            draw_slots();
+            continue;
+        }
+        point(slot, option, SPACE);
+        if ((keys & J_LEFT) && option) option--;
+        if ((keys & J_RIGHT) && used[slot] && option != ERASE) option++;
+        if (keys & J_DOWN) {
+            if (used[slot] && !option) {
+                option = COPY;
+            } else if (slot + 1 != SLOTS) {
+                slot++;
+                option = CONTINUE;
+            }
+        }
+        if (keys & J_UP) {
+            if (option) {
+                option = CONTINUE;
+            } else if (slot) {
+                slot--;
+                option = used[slot] ? COPY : CONTINUE;
+            }
+        }
+    }
+    state_slot = slot;
+    if (!used[slot]) return 0;
+    return state_load(slot);
+}
+
+static uint8_t is_anything_saved(void) {
+    uint8_t slot;
+    for (slot = 0; slot != SLOTS; slot++)
+        if (state_load(slot)) return 1;
+    return 0;
 }
 
 void title_run(void) BANKED {
-    uint8_t titled = 0;
+    uint8_t titled;
     pack_find(ASSET_NAMES, 0, &names);
     read(FIELD(letters), letters, sizeof(letters));
+    titled = show_title();
     while (1) {
-        titled = show_title(!titled);
+        if ((titled || is_anything_saved()) && choose_slot()) break;
         state_new();
-        if (state_load()) {
-            if (!choose_game()) break;
-            state_new();
-        }
         if (!titled) break;
         if (choose_names()) {
             tell_prologue();

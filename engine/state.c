@@ -14,11 +14,13 @@ typedef struct {
     state_t state;
 } save_t;
 
-// Two copies, so that switching off while saving can only ruin one.
-#define SAVES ((save_t *)0xA000)
+// Two copies of each, so that switching off while saving can only ruin one.
 #define COPIES 2
+#define SAVE(slot) ((save_t *)0xA000 + (uint8_t)((slot) * COPIES))
+_Static_assert(sizeof(save_t) * COPIES * SLOTS <= 0x2000, "saved games exceed the cartridge's RAM");
 
 state_t state;
+uint8_t state_slot;
 
 uint8_t event_flag(uint8_t flag) {
     return state.event_flags[flag >> 3] & FLAG_BIT(flag);
@@ -50,7 +52,7 @@ static uint16_t sum(const uint8_t *data) {
 }
 
 void state_save(void) {
-    save_t *save = SAVES;
+    save_t *save = SAVE(state_slot);
     uint8_t i;
     ENABLE_RAM;
     SWITCH_RAM(0);
@@ -64,8 +66,8 @@ void state_save(void) {
     DISABLE_RAM;
 }
 
-uint8_t state_load(void) {
-    const save_t *save = SAVES;
+uint8_t state_load(uint8_t slot) {
+    const save_t *save = SAVE(slot);
     uint8_t i, found = 0;
     ENABLE_RAM;
     SWITCH_RAM(0);
@@ -78,4 +80,13 @@ uint8_t state_load(void) {
     }
     DISABLE_RAM;
     return found;
+}
+
+void state_erase(uint8_t slot) {
+    save_t *save = SAVE(slot);
+    uint8_t i;
+    ENABLE_RAM;
+    SWITCH_RAM(0);
+    for (i = 0; i != COPIES; i++, save++) save->magic[0] = 0;
+    DISABLE_RAM;
 }

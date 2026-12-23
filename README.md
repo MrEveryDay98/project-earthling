@@ -51,12 +51,12 @@ the walking player, people and objects (standing, wandering, blocking), talking
 to them, gift boxes, the dialogue window and music. The script is re-wrapped from
 22 to 18 columns at build time.
 
-The game starts with the original's title, music, naming screen and intro text. With a
-saved game, the title leads to a choice between it and a new one.
+The game starts with the original's title, music, naming screen and intro text. The
+title leads to three slots for saved games, which can be copied and erased.
 
 Conversations run the source game's own scripts, including yes/no questions,
 story flags (people appear and disappear with them), items, money, shops, the
-bank, storage and saving (one slot, on the cartridge). A script stops early when
+bank, storage and saving (on the cartridge). A script stops early when
 it reaches something the engine cannot do yet: battles, characters walking in
 cutscenes, party members joining and vehicles.
 

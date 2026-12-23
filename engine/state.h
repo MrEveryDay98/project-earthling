@@ -60,8 +60,13 @@ extern state_t state;
 uint8_t event_flag(uint8_t flag);
 uint8_t gift_flag(uint16_t flag);
 
+#define SLOTS 3
+extern uint8_t state_slot; // where state_save() puts the game
+
 void state_new(void);
 void state_save(void);
-uint8_t state_load(void); // returns 0, leaving the state alone, if nothing is saved
+// Returns 0, leaving the state alone, if the slot is empty.
+uint8_t state_load(uint8_t slot);
+void state_erase(uint8_t slot);
 
 #endif
