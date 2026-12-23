@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Lets the page reach nothing outside itself: a game that is added can't leave the device. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Earthling</title>
+<style>
+:root {
+  --brick: #a3201c; --brick-dark: #7d1512; --ink: #17151c; --panel: #f2f1ee; --white: #fff;
+  --dim: #5b5863; --rule: #cbc8c4; --sun: #f8c93c; --sun-dark: #b98a10; --night: #171c42; --good: #1d6b41;
+  --step: 4px;
+}
+* { box-sizing: border-box; }
+html { background: var(--brick); color: var(--ink); }
+body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 100vh; }
+main { max-width: 920px; margin: 0 auto; padding: 40px 20px 56px; }
+h1, h2, p { margin: 0; }
+button, input { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+
+header { color: var(--white); display: grid; grid-template-columns: 1fr auto; gap: 8px 40px; align-items: end; margin-bottom: 28px; }
+h1 { font-size: clamp(34px, 6vw, 56px); line-height: 1; font-weight: 800; letter-spacing: -.025em; }
+header p { max-width: 32em; }
+h1 + p { margin-top: 14px; }
+.promise { max-width: 17em; padding-left: 16px; border-left: var(--step) solid var(--sun); font-size: 15px; }
+
+/* corners cut in one square step, as the windows of old games have them */
+.box { background: var(--panel); padding: 28px; margin-bottom: 16px;
+  clip-path: polygon(0 var(--step), var(--step) var(--step), var(--step) 0, calc(100% - var(--step)) 0,
+    calc(100% - var(--step)) var(--step), 100% var(--step), 100% calc(100% - var(--step)),
+    calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step)) 100%, var(--step) 100%,
+    var(--step) calc(100% - var(--step)), 0 calc(100% - var(--step))); }
+h2 { font-size: 23px; line-height: 1.2; font-weight: 750; letter-spacing: -.01em; }
+.lead { color: var(--dim); margin-top: 4px; }
+
+#pick { appearance: none; border: 0; padding: 0; margin-top: 20px; display: block; width: 100%; height: 288px; background: var(--night); cursor: pointer; overflow: hidden; }
+#pick:disabled { cursor: default; }
+#scene { display: block; image-rendering: pixelated; }
+:is(#pick, .go, .save, .link):focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.game { display: grid; grid-template-columns: 1fr auto; gap: 4px 32px; margin-top: 16px; }
+.game b { font-size: 18px; line-height: 1.3; }
+.game p { font-size: 15px; color: var(--dim); }
+.sum code { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink); display: block; }
+.game .good { color: var(--good); font-weight: 600; }
+.tick { display: inline-block; width: 6px; height: 11px; border: solid currentColor; border-width: 0 3px 3px 0; transform: rotate(42deg); margin: 0 8px 1px 3px; }
+.link { appearance: none; border: 0; background: none; padding: 0; margin-left: 12px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; color: var(--dim); }
+#trouble { margin-top: 16px; padding: 12px 16px; background: var(--white); border-left: var(--step) solid var(--brick); overflow-wrap: anywhere; }
+
+fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 170px 1fr; gap: 8px 24px; align-items: center; min-width: 0; }
+.options { display: flex; flex-wrap: wrap; gap: 8px; }
+.options label { position: relative; cursor: pointer; }
+.options input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; }
+.options span { display: block; padding: 8px 16px; background: var(--white); border: 2px solid var(--rule); font-weight: 600; }
+.options label:hover span { border-color: var(--dim); }
+.options input:checked + span { background: var(--night); border-color: var(--night); color: var(--white); }
+.options input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 3px; }
+.hint { grid-column: 2; font-size: 14px; color: var(--dim); }
+
+.finish { display: grid; grid-template-columns: auto 1fr; gap: 12px 28px; align-items: center; background: var(--ink); color: var(--white); }
+.go, .save { appearance: none; border: 0; background: var(--sun); color: var(--ink); font-size: 19px; font-weight: 750; padding: 16px 32px; cursor: pointer;
+  box-shadow: inset 0 calc(-1 * var(--step)) 0 var(--sun-dark), inset 0 var(--step) 0 #ffe48a; }
+.go:hover:not(:disabled), .save:hover { background: #ffd65a; }
+.go:active:not(:disabled), .save:active { box-shadow: inset 0 var(--step) 0 var(--sun-dark); }
+.go:disabled { background: #3a3742; color: #b5b1bd; box-shadow: none; cursor: default; }
+.finish :focus-visible { outline-color: var(--white); }
+#status strong { display: block; font-size: 18px; line-height: 1.3; }
+#status .small { font-size: 15px; color: #c6c3cd; }
+.bar { height: 16px; background: #3a3742; margin-top: 8px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: repeating-linear-gradient(90deg, var(--sun) 0 12px, var(--ink) 12px 14px); transition: width .4s linear; }
+footer { color: #ffdcd8; font-size: 14px; max-width: 58em; margin-top: 24px; }
+#over { position: fixed; inset: 12px; border: 8px dashed var(--white); pointer-events: none; z-index: 5; }
+
+@media (max-width: 720px) {
+  main { padding: 28px 14px 40px; }
+  header, .game, fieldset, .finish { grid-template-columns: 1fr; }
+  header { gap: 14px; }
+  .promise { max-width: none; }
+  .box { padding: 22px 18px; }
+  .hint { grid-column: 1; }
+  #pick { height: 216px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Project Earthling</h1>
+      <p>Turn your own copy of EarthBound Beginnings into a Game Boy Color ROM.</p>
+    </div>
+    <p class="promise">Everything happens on this device. Your game is never uploaded.</p>
+  </header>
+
+  <section class="box" aria-labelledby="add">
+    <h2 id="add">Add your game</h2>
+    <p class="lead">Drop the file anywhere on this page, or click the picture. An NES ROM or a zip file with it both work.</p>
+    <button type="button" id="pick" aria-label="Choose the file of EarthBound Beginnings"><canvas id="scene"></canvas></button>
+    <div class="game">
+      <div>
+        <b>EarthBound Beginnings</b>
+        <p id="what">The English version for the NES, as released for the Virtual Console</p>
+        <p id="state" class="good" hidden><i class="tick"></i>This is the right version<button type="button" class="link" id="remove">Remove</button></p>
+      </div>
+      <p class="sum">SHA-1, without the file's header <code>@SHA1@</code></p>
+    </div>
+    <div id="trouble" role="alert" hidden></div>
+    <input type="file" id="file" hidden>
+  </section>
+
+  <section class="box">
+    <fieldset id="choices">
+      <h2 id="flashes">Screen flashes</h2>
+      <div class="options" role="radiogroup" aria-labelledby="flashes">
+        <label><input type="radio" name="flashes" value="original" checked><span>As in the original</span></label>
+        <label><input type="radio" name="flashes" value="soft"><span>Slow and pale</span></label>
+      </div>
+      <p class="hint">Some battles and scenes flash the whole screen fast, which can be dangerous for people with photosensitive epilepsy. The slow, pale ones are gentler, but haven't been tested with any medical standard.</p>
+    </fieldset>
+  </section>
+
+  <section class="box finish" aria-label="Build">
+    <div>
+      <button class="go" id="go" type="button" disabled>Build ROM</button>
+      <button class="save" id="save" type="button" hidden>Save ROM</button>
+    </div>
+    <div id="status" aria-live="polite"></div>
+  </section>
+
+  <footer>
+    <p>Play the finished ROM in a Game Boy Color emulator. It hasn't been tested on a real Game Boy Color yet. The ROM is for you alone, so please don't share it. A fan project, not connected with Nintendo. Runs on Pyodide, a version of Python for the browser (Mozilla Public License 2.0, source at github.com/pyodide/pyodide).</p>
+  </footer>
+</main>
+<div id="over" hidden></div>
+<noscript><p style="color:#fff;padding:20px">This page needs JavaScript to build the ROM.</p></noscript>
+
+<script type="text/plain" id="worker">@WORKER@</script>
+@PARTS@
+<script>"use strict";
+const $ = (id) => document.getElementById(id);
+const make = (tag, props = {}, ...inside) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...inside);
+  return e;
+};
+let ready = false, broken = "", checking = false, have = false, building = false, rom = null;
+let trouble = "", failed = "", share = 0;
+
+// --- the builder ------------------------------------------------------------------
+const waiting = new Map();
+let worker, next = 0;
+function ask(job, rest = {}, move = []) {
+  return new Promise((done) => {
+    waiting.set(++next, done);
+    worker.postMessage({ id: next, job, ...rest }, move);
+  });
+}
+async function begin() {
+  if (typeof WebAssembly !== "object" || typeof DecompressionStream !== "function") {
+    broken = "This browser is too old for the builder. Use a current version of Chrome, Edge, Firefox or Safari.";
+    return show();
+  }
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([$("worker").textContent], { type: "text/javascript" })));
+  } catch (e) {
+    broken = "This browser doesn't let the page run the builder. Try Chrome, Edge or Firefox.";
+    return show();
+  }
+  worker.onmessage = ({ data }) => {
+    if (data.tell) return progress(data.tell.done, data.tell.what);
+    const done = waiting.get(data.id);
+    waiting.delete(data.id);
+    done(data);
+  };
+  worker.onerror = (e) => {
+    broken = "The builder stopped. Reload the page to try again.";
+    console.error(e.message);
+    building = checking = false;
+    show();
+  };
+  const parts = {};
+  for (const e of document.querySelectorAll("script[data-part]")) { parts[e.dataset.part] = e.textContent.trim(); e.remove(); }
+  const answer = await ask("start", { parts });
+  if (answer.error) { broken = "The builder couldn't start in this browser. Try another one."; console.error(answer.details); }
+  ready = !answer.error;
+  show();
+}
+
+async function add(files) {
+  if (building || checking || broken || !files.length) return;
+  trouble = failed = "";
+  checking = true;
+  show();
+  let answer;
+  for (const f of files) {           // the first that is the game
+    if (f.size > 32 << 20) answer = { error: "This file is too big to be the game." };
+    else try {
+      const data = await f.arrayBuffer();
+      answer = await ask("identify", { data }, [data]);
+    } catch (e) { answer = { error: "This can't be read. If it's a folder, add the ROM in it instead." }; }
+    if (answer.details) console.log(answer.details);
+    if (!answer.error) break;
+    trouble ||= [f.name, answer.error];
+  }
+  checking = false;
+  if (!answer.error) { have = true; rom = null; trouble = ""; }
+  show();
+}
+
+// --- what is seen ---------------------------------------------------------------------
+function progress(done, what) {
+  share = done;
+  $("status").querySelector("strong").textContent = what;
+  $("status").querySelector("i").style.width = Math.max(3, done * 100) + "%";
+}
+function say(title, small = "") {
+  $("status").replaceChildren(make("strong", { textContent: title }), make("span", { className: "small", textContent: small }));
+}
+function show() {
+  $("state").hidden = !have;
+  $("what").hidden = have;
+  $("remove").hidden = $("pick").disabled = building;
+  $("trouble").hidden = !trouble;
+  if (trouble) $("trouble").replaceChildren(make("b", { textContent: trouble[0] }), ": " + trouble[1]);
+  $("choices").inert = building;
+  $("go").hidden = !!rom;
+  $("save").hidden = !rom;
+  $("go").disabled = !ready || building || checking || !have;
+  scene.start();
+  if (building) return;
+  if (broken) say("The builder can't run", broken);
+  else if (checking) say(ready ? "Checking your game" : "Getting the builder ready", ready ? "" : "Your game is checked as soon as it is.");
+  else if (rom) say("Your ROM is ready", "When you replace an older one, keep its file name, so that your emulator finds your saved games.");
+  else if (failed) say("The ROM couldn't be built", failed);
+  else if (!have) say("Add EarthBound Beginnings to begin", ready ? "" : "The builder is getting ready in the meantime.");
+  else say("Ready to build", "This takes a few seconds.");
+}
+
+$("go").onclick = async () => {
+  building = true;
+  failed = "";
+  share = 0;
+  show();
+  $("status").replaceChildren(make("strong", { textContent: "Starting" }), make("div", { className: "bar" }, make("i")));
+  const soft = document.querySelector('input[name="flashes"]:checked').value === "soft";
+  const answer = await ask("build", { soft });
+  building = false;
+  if (answer.error) { failed = answer.error; console.error(answer.details); }
+  else rom = new Blob([answer.rom], { type: "application/octet-stream" });
+  show();
+  (rom ? $("save") : $("go")).focus();
+};
+$("save").onclick = () => {
+  const url = URL.createObjectURL(rom);
+  make("a", { href: url, download: "earthling.gbc" }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
+$("remove").onclick = () => { have = false; rom = null; show(); $("pick").focus(); };
+$("choices").onchange = () => { rom = null; show(); };
+$("pick").onclick = () => { $("file").value = ""; $("file").click(); };
+$("file").onchange = (e) => add([...e.target.files]);
+let inside = 0;
+const over = (is) => { if (!is) inside = 0; $("over").hidden = !is || building; scene.start(); };
+addEventListener("dragenter", (e) => { e.preventDefault(); inside++; over(true); });
+addEventListener("dragleave", () => { if (--inside <= 0) over(false); });
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => { e.preventDefault(); over(false); add([...e.dataTransfer.files]); });
+
+// --- the picture: a saucer takes the cartridge up and sets another down -----------------
+const scene = (() => {
+  const canvas = $("scene"), g = canvas.getContext("2d");
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const HIGH = 72, GROUND = 62;
+  let wide = 0, middle = 0, frame = 0, last = 0, running = false;
+  let lift = 0, light = 0;           // of the cartridge, in dots; of the beam, 0 to 3
+  const box = (colour, x, y, w, h) => { g.fillStyle = colour; g.fillRect(x, y, w, h); };
+
+  function house(x, wall, roof) {
+    for (let i = 0; i < 6; i++) box(roof, x - 1 + i, 50 - i, 24 - 2 * i, 1);
+    box(wall, x + 1, 51, 20, 11);
+    box("#f8c93c", x + 4, 54, 4, 4);
+    box("#0f1330", x + 14, 54, 4, 8);
+  }
+  function tree(x) {
+    box("#3a2430", x + 4, 56, 3, 6);
+    box("#1f5a43", x, 47, 11, 9);
+    box("#1f5a43", x + 2, 44, 7, 3);
+    box("#2f7a55", x + 2, 46, 4, 2);
+  }
+  function backdrop() {
+    box("#171c42", 0, 0, wide, HIGH);
+    for (let i = 0; i < wide / 5; i++) box(i % 4 ? "#5863a8" : "#e8ecff", i * 67 % wide, i * i * 7 % 40, 1, 1);
+    for (let x = 0; x < wide; x++) {
+      const top = Math.round(46 + 5 * Math.sin((x - middle) / 19) + 3 * Math.sin((x - middle) / 7.3 + 2));
+      box("#232b61", x, top, 1, GROUND - top);
+    }
+    for (const [x, wall, roof] of [[-92, "#8d6f86", "#a3403c"], [48, "#7486a8", "#3f5f9a"], [82, "#8d6f86", "#a3403c"]]) house(middle + x, wall, roof);
+    for (const x of [-110, -62, -48, 74, 108]) tree(middle + x);
+    box("#2f7a55", 0, GROUND, wide, HIGH - GROUND);
+    box("#4a9e6b", 0, GROUND, wide, 1);
+    for (let x = 3; x < wide; x += 11) box("#25634a", x + x * x % 5, GROUND + 3 + x % 6, 3, 1);
+  }
+  function outline(x, y, w, h) {
+    for (let i = 0; i < w; i++) if (i % 4 < 2) box("#c4caf0", x + i, y, 1, 1);
+    for (let i = 0; i < h; i++) if (i % 4 < 2) { box("#c4caf0", x, y + i, 1, 1); box("#c4caf0", x + w - 1, y + i, 1, 1); }
+  }
+  function nes(bottom) {             // the grey cartridge with its ribs
+    const x = middle - 13, y = bottom - 29;
+    box("#17151c", x, y, 26, 29);
+    box("#aaa7a4", x + 1, y + 1, 24, 27);
+    box("#c9c6c2", x + 1, y + 1, 24, 1);
+    for (let i = 4; i < 20; i += 2) box("#7d7a78", x + 2, y + i, 5, 1);
+    box("#17151c", x + 9, y + 3, 14, 19);
+    box("#a3201c", x + 10, y + 4, 12, 17);
+    box("#f2f1ee", x + 12, y + 6, 8, 2);
+    box("#f8c93c", x + 14, y + 12, 4, 4);
+    box("#7d7a78", x + 4, y + 25, 18, 3);
+  }
+  function boy(bottom) {             // the small one, clear purple
+    const x = middle - 10, y = bottom - 22;
+    box("#17151c", x, y, 20, 22);
+    box("#7c62c4", x + 1, y + 1, 18, 20);
+    box("#a48ee0", x + 1, y + 1, 18, 1);
+    box("#5b459a", x + 4, y + 3, 12, 2);
+    box("#17151c", x + 3, y + 7, 14, 12);
+    box("#a3201c", x + 4, y + 8, 12, 10);
+    box("#f2f1ee", x + 6, y + 9, 8, 1);
+    box("#f8c93c", x + 8, y + 12, 4, 4);
+  }
+  function saucer(y) {
+    const x = middle;
+    box("#8fd3e8", x - 5, y, 10, 1); box("#8fd3e8", x - 7, y + 1, 14, 2); box("#5fa9c8", x - 8, y + 3, 16, 3);
+    box("#e4f7fc", x - 4, y + 1, 3, 2);
+    box("#d5d8e4", x - 14, y + 6, 28, 2); box("#d5d8e4", x - 20, y + 8, 40, 2);
+    box("#9297ae", x - 23, y + 10, 46, 2); box("#6a6f8a", x - 17, y + 12, 34, 1); box("#6a6f8a", x - 8, y + 13, 16, 1);
+    for (let i = 0; i < 5; i++) box((i + (frame >> 2)) % 3 ? "#a3201c" : "#f8c93c", x - 17 + i * 8, y + 9, 2, 2);
+  }
+  function beam(top) {
+    if (!light) return;
+    g.fillStyle = `rgba(248, 226, 130, ${light * .14})`;
+    for (let y = top; y < GROUND + 2; y++) {
+      const half = 8 + Math.floor((y - top) / 3);
+      g.fillRect(middle - half, y, 2 * half, 1);
+      if (!((y + frame) % 6)) g.fillRect(middle - half, y, 2 * half, 1);
+    }
+  }
+  function draw() {
+    const y = 4 + (still.matches ? 0 : Math.round(Math.sin(frame / 7)));
+    backdrop();
+    beam(y + 14);
+    g.save();                        // what is taken up vanishes into the saucer
+    g.beginPath(); g.rect(0, y + 12, wide, HIGH); g.clip();
+    const bottom = GROUND + 1 - Math.round(lift);
+    if (rom) boy(bottom);
+    else if (have) nes(bottom);
+    else { outline(middle - 13, GROUND - 28, 26, 29); outline(middle - 4, GROUND - 25, 14, 19); outline(middle - 4, GROUND - 6, 14, 1); }
+    g.restore();
+    saucer(y);
+  }
+  let landed = null;
+  function move() {
+    const dragged = !$("over").hidden;
+    if (rom && landed !== rom) { landed = rom; lift = 48; }         // it comes down from the saucer
+    if (!rom) landed = null;
+    const target = building ? 12 + 36 * share : 0;
+    const speed = still.matches ? 99 : building ? 1 : 2;
+    lift += Math.max(-speed, Math.min(speed, target - lift));
+    const bright = building || dragged || checking || lift > 0 ? 3 : 0;
+    light += Math.sign(bright - light);
+    if (still.matches) light = bright;
+  }
+  function tick(now) {
+    if (now - last >= 70) {
+      last = now;
+      frame++;
+      move();
+      draw();
+      if (still.matches) { running = false; return; }
+    }
+    requestAnimationFrame(tick);
+  }
+  function fit() {
+    const w = $("pick").clientWidth, scale = $("pick").clientHeight / HIGH;
+    canvas.width = wide = Math.ceil(w / scale);
+    canvas.height = HIGH;
+    canvas.style.width = wide * scale + "px";
+    canvas.style.height = HIGH * scale + "px";
+    middle = wide >> 1;
+    draw();
+  }
+  addEventListener("resize", fit);
+  return { fit, start() { if (!running) { running = true; requestAnimationFrame(tick); } } };
+})();
+
+scene.fit();
+show();
+begin();
+</script>
+</body>
+</html>

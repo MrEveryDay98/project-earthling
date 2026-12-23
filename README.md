@@ -34,6 +34,21 @@ cartridge. Supported dump (hash of PRG+CHR, so header differences don't matter):
 
 The Famicom *Mother* ROM is not supported yet: its offsets have not been checked.
 
+### The web page
+
+`web/build.py` makes a page that builds the ROM in the browser, for people without
+Python and GBDK. They drop their ROM, or a zip file with it, on the page.
+
+```bash
+python3 web/build.py
+```
+
+The result, `build/earthling-builder.html`, is one file of 7.5 MB that works without a
+server or the internet. It holds the converter, the compiled engine and
+[Pyodide](https://github.com/pyodide/pyodide) (downloaded once, and checked), but
+nothing of the game, and it can't send the player's ROM anywhere. Tested in Chromium and
+WebKitGTK. Whoever passes the page on should add `web/LICENSES`, for Pyodide and Python.
+
 Other commands: `inspect ROM` describes a dump and prints its hash;
 `sheet ROM` exports every tile to a PNG.
 
@@ -91,6 +106,7 @@ running the original's sound driver, and play where the original plays them.
   behind the engine.
 - `engine/`: the GBDK engine. Code is in bank 0 and even banks up to 12; assets start at
   bank 16.
+- `web/`: the page that builds the ROM in the browser. `earthling/page.py` is what it runs.
 - `docs/`: the source ROM's data formats.
 
 ## Tests
