@@ -12,5 +12,7 @@ void effect_leave(uint8_t how) BANKED;
 void effect_darken(void) BANKED; // the map, by a quarter each time
 void effect_flash(void) BANKED;
 void effect_shake(void) BANKED;
+// For every tick: a short one, if the story wants any. Returns the keys pressed.
+uint8_t effect_quake(void) BANKED;
 
 #endif

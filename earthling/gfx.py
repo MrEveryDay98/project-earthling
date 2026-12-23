@@ -52,8 +52,13 @@ def nes_rgb(color):
 
 
 def nes_palettes_to_gbc(data):
-    """Convert 4-byte NES sub-palettes to little-endian BGR555."""
-    return b"".join(struct.pack("<H", rgb555(*nes_rgb(c))) for c in data)
+    """Convert 4-byte NES sub-palettes to little-endian BGR555.
+
+    White has two numbers, 0x20 and 0x30. The engine tells them apart, to darken
+    them as the NES does, by one step less blue for 0x20.
+    """
+    return b"".join(struct.pack("<H", rgb555(*nes_rgb(c)) - (0x400 if c == 0x20 else 0))
+                    for c in data)
 
 
 def tile_sheet_png(gb_tiles, columns=16):

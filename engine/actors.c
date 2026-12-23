@@ -14,6 +14,7 @@
 #define VIEW 7         // metatiles from the player within which actors may show
 
 actor_t actors[MAX_ACTORS];
+uint8_t actors_front;
 static asset_t chunks[MAX_CHUNKS];
 uint8_t actors_script_chunk;
 static uint8_t sprite_banks[2];
@@ -202,7 +203,7 @@ void actors_draw(void) {
         const actor_t *actor;
         uint8_t x, y;
     } behind[MAX_ACTORS], *last, *next;
-    const actor_t *actor = actors;
+    const actor_t *actor = actors + actors_front;
     uint16_t left, top, x, y;
     uint8_t i, near_x = PLAYER.r.x - VIEW, near_y = PLAYER.r.y - VIEW;
     camera_x = (PLAYER.r.x << 4) + PLAYER.offset_x;
@@ -213,6 +214,7 @@ void actors_draw(void) {
     last = behind;
     // Earlier sprites are drawn on top: those nearer the viewer go first.
     for (i = count; i; i--, actor++) {
+        if (i == actors_front) actor = actors; // after the last one
         // Low bytes will do to skip most of those out of sight.
         if ((uint8_t)((uint8_t)actor->r.x - near_x) > 2 * VIEW) continue;
         if ((uint8_t)((uint8_t)actor->r.y - near_y) > 2 * VIEW) continue;
@@ -221,7 +223,7 @@ void actors_draw(void) {
         y = (actor->r.y << 4) + actor->offset_y;
         if ((uint16_t)(x + 16) >= DEVICE_SCREEN_PX_WIDTH + 32) continue;
         if ((uint16_t)(y - top + 16) >= DEVICE_SCREEN_PX_HEIGHT + 32) continue;
-        if (y > camera_y) {
+        if (y > camera_y || actor->r.sprites == ROBOT_SPRITES) {
             draw(actor, x, y - top);
         } else {
             last->actor = actor;

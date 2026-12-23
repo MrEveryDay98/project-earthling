@@ -19,7 +19,9 @@ def encode_doors(doors):
 
 def assets(rom, soft_flashes=False):
     world = World(rom)
-    tiles = gfx.nes_to_gb_tiles(rom.chr)
+    # The large member's tiles go where the source has none, CHR bank 0xFE.
+    robot, _ = actors.robot_tiles(rom.prg, rom.chr)
+    tiles = gfx.nes_to_gb_tiles(rom.chr[:-len(robot)] + robot)
     for page in range(len(tiles) // 0x1000):
         yield pack.CHR, page, tiles[page * 0x1000:(page + 1) * 0x1000]
     used = set()

@@ -9,6 +9,7 @@
 
 #include "actors.h"
 #include "battle.h"
+#include "effects.h"
 #include "pack.h"
 #include "screens.h"
 #include "script.h"
@@ -29,7 +30,11 @@
 #define FORCED 0x70
 #define AFTER_WARP 0xCF
 
-#define CHR_EVE 0x70 // sprite tiles of the one large party member, and the train
+#define CHR_TRAIN 0x70
+#define CHR_ROBOT 0xFE // the converter puts the one large party member's tiles here
+#define ROBOT 6
+#define ROBOT_FRAMES (8 * ROBOT_SPRITES * 4) // bytes for one leg; the other's follow
+#define NO_PARTY 255 // the event flag that keeps the party out of the picture
 #define CHR_VEHICLES 0x74
 #define ROUTES_CHUNK 2 // of the scripts, where the train's routes are
 #define ROUTES 0x1DE6
@@ -63,6 +68,7 @@ static uint8_t forced; // what the player must do, or 0
 static uint8_t last_way[PARTY], last_facing[PARTY];
 static uint8_t figures[PARTY]; // shown now: number in the asset + 1, 0 = nothing
 uint8_t vehicle;
+static uint8_t other_leg; // shown now, by the large member
 static uint8_t height; // of the aeroplane: counts the ticks of taking off and landing
 static asset_t rails;
 static uint16_t rail; // offset of what the train does next
@@ -141,9 +147,12 @@ static void gather(uint8_t facing) {
 static void show_party(void) {
     actor_t *actor = actors;
     figure_t figure;
-    uint8_t i, number, bank;
+    uint8_t i, number, bank, absent = event_flag(NO_PARTY);
+    actors_front = 0;
     for (i = 0; i != PARTY; i++, actor++) {
+        actor->hidden = absent;
         number = figure_of(i);
+        if (number == ROBOT || number == ROBOT + CHARACTERS) actors_front = i;
         if (number == figures[i]) continue;
         if (!number) {
             actor->r.sprites = 0;
@@ -153,7 +162,12 @@ static void show_party(void) {
             actor->r.chunk = figure.chunk;
             actor->r.frames = figure.frames;
             if (figure.sprites > 4) {
-                bank = number > 2 * CHARACTERS && vehicle != TRAIN ? CHR_VEHICLES : CHR_EVE;
+                bank = CHR_VEHICLES;
+                if (vehicle == TRAIN) bank = CHR_TRAIN;
+                if (number <= 2 * CHARACTERS) {
+                    bank = CHR_ROBOT;
+                    other_leg = 0;
+                }
                 actors_load_chr(bank, 1);
             }
         }
@@ -206,8 +220,13 @@ static void move_followers(uint8_t gathering) {
         mine = last_way[i];
         last_way[i] = ahead;
         ahead = mine;
-        if (!(mine & NOWHERE)) shift(actor, mine);
-        else if (!gathering) return;
+        if (!(mine & NOWHERE)) {
+            shift(actor, mine);
+            if (actor->r.sprites == ROBOT_SPRITES) {
+                actor->r.frames += other_leg ? -ROBOT_FRAMES : ROBOT_FRAMES;
+                other_leg ^= 1;
+            }
+        } else if (!gathering) return;
     }
 }
 
@@ -460,9 +479,11 @@ static uint8_t tick(uint8_t wanted) {
     if (warped) return 1;
     if (way & NOWHERE) {
         if (!running && !waiting && vehicle != TRAIN) return 0;
+        effect_quake();
         world_advance(0, 0);
         return 1;
     }
+    effect_quake();
     move_followers(0);
     world_advance(way_x[way], way_y[way]);
     return 1;

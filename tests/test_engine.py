@@ -758,6 +758,74 @@ class EngineTest(unittest.TestCase):
         self.answer(gb, "down")
         self.assertAt(gb, (x + 1 - 19, y + 1))
 
+    def test_large_member(self):
+        x, y = fixture.GIANT
+        gb = self.start(fixture.build(), actors=True, start=(x + 1, y)).gb
+        self.answer(gb, "left")
+        others = len(self.tiles(gb)) - 4
+        self.assertIsNone(self.answer(gb, "a", "a"))
+        still, walking = fixture.LARGE_TILES
+        front = lambda: [gb.memory[0xFE02 + i * 4] for i in range(10)]
+        self.assertEqual(front(), list(range(still, still + 10)))  # covers the player
+        # One leg, then the other, whose tiles are in places of their own.
+        seen = []
+        gb.button_press("down")
+        for _ in range(17 * 4 + 8):
+            gb.tick(1, False)
+            if front()[0] == walking and front() not in seen[-1:]:
+                seen.append(front())
+        gb.button_release("down")
+        gb.tick(30, False)
+        one = list(range(walking, walking + 10))
+        other = one[:6] + [128, 129, 130, 131]
+        self.assertGreaterEqual(len(seen), 3)
+        self.assertEqual(seen[0::2], [other] * len(seen[0::2]))
+        self.assertEqual(seen[1::2], [one] * len(seen[1::2]))
+        data = dict((a[:2], a[2]) for a in convert.assets(fixture.build()))[pack.CHR, 0x3F]
+        self.assertEqual(bytes(gb.memory[1, 0x8800:0x9000]), data[-0x800:])
+
+        # Event flags: nobody of the party is in the picture, and short quakes.
+        while gb.memory[0xFF42] != (y * 16 - 72) & 255:
+            self.answer(gb, "up")
+        self.assertIsNone(self.answer(gb, "left", "a", "a"))
+        self.answer(gb, "right")
+        self.assertEqual(len(self.tiles(gb)), others)
+        self.answer(gb, "left")
+        before, scroll = self.palettes(gb), gb.memory[0xFF43]
+        for key in (None, "left"):  # nothing, then walking into somebody
+            shaken, starts, quiet = 0, 0, 9
+            for _ in range(16 * 60):
+                if key:
+                    gb.button_press(key)
+                gb.tick(1, False)
+                if gb.memory[0xFF43] == scroll:
+                    quiet += 1
+                    continue
+                shaken += 1
+                starts += quiet > 2
+                quiet = 0
+                self.assertNotEqual(self.palettes(gb), before)
+            self.assertAlmostEqual(shaken / starts, 5, delta=0.5)  # to and fro 5 times
+            self.assertIn(starts, range(3, 30))  # one of four ticks, not every one
+
+    def test_large_member_after_a_battle(self):
+        x, y = fixture.GIANT
+        rom = fights.dangerous(fixture.build())
+        gb = self.start(rom, actors=True, start=(x + 1, y)).gb
+        self.answer(gb, "left")
+        self.answer(gb, "a", "a")
+        tiles = bytes(gb.memory[1, 0x8800:0x9000])
+        seen = self.battle(gb, "down")
+        self.assertIn("Blob A is here.", seen)
+        self.assertNotEqual(bytes(gb.memory[1, 0x8800:0x9000]), tiles)
+        for _ in range(20):  # half of the tries succeed
+            self.battle(gb, "right", "down", "down", "a")
+            if not gb.memory[0xFF40] & 0x20:
+                break
+        gb.tick(60, False)
+        self.assertEqual(bytes(gb.memory[1, 0x8800:0x9000]), tiles)
+        self.assertIn(gb.memory[0xFE02], fixture.LARGE_TILES)
+
     def test_train(self):
         x, y = fixture.STATION
         gb = self.start(fixture.build(), actors=True, start=(x, y + 1)).gb

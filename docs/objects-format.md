@@ -267,7 +267,14 @@ the side that person has their back to. When one leaves, those behind take over
 the places ahead. Fainted members use the frames 0xA0 further on. **[run]**
 
 Character 6 has 10 sprites and CHR banks of its own: 0x70, and 0x72 in every
-other tick while moving, for the other leg. **[code]**
+other tick while moving, for the other leg. They are in front of everybody else.
+Of the others the player is in front, then the followers in turn. **[run]**
+
+Two event flags concern the picture. **[run]** While 255 is set, the player and
+the party are not drawn. While 248 is set, the ground shakes in one of four
+ticks, also when everybody stands still, but not while a window is open: the map
+gets one step darker (see 67) and moves 4 pixels to and fro 5 times, with sound 7
+in every one of the 10 frames.
 
 ### Vehicles
 
@@ -321,7 +328,9 @@ These differ from the source:
   have come to an end, also where another list begins.
 - The aeroplane rises 3 metatiles instead of 5, which would be off the screen.
   The player's position stays on the ground below it.
-- Character 6 always lifts the same leg.
+- Character 6's tiles for the other leg are in free places next to the first ones;
+  `earthling/actors.py` puts both in CHR bank 0xFE, where the source has none.
+- The short quakes of event flag 248 are silent.
 - B does not make the player run.
 
 One button both talks and checks: the check event follows if talking brought up

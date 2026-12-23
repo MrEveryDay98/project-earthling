@@ -72,6 +72,11 @@ FLEER_SCRIPT = bytes((0x0A, 13, 0x12, MARKED, 13, 0x3B, 0x26, 0x00))
 PILOT = (239, 308)  # flies the party 19 to the left
 PILOT_PATHS = bytes((0x16, 14, 0)), bytes((0x16, 5, 0))
 PILOT_SCRIPT = bytes((0x0A, 19, 0x47, 6, 0x3E, 0x10, 0x87, 0x4D, 0x3E, 0x18, 0x87, 0x4C, 4, 0x00))
+# Brings in the large member; then hides the party and makes the ground shake.
+GIANT, MET = (239, 313), 12
+GIANT_SCRIPT = bytes((
+    0x0A, 27, 0x12, MET, 19, 0x10, 0xFF, 0x10, 0xF8, 0x08, 8, 0, 0x00,  # offsets 6-18
+    0x42, 6, 27, 0x10, MET, 0x08, 8, 0, 0x00))
 # Sells a train ride: along a bend, then a straight stretch elsewhere.
 STATION, TICKET = (220, 300), 0x90
 STATION_SCRIPT = bytes((0x0A, 11, 0x25, TICKET, 0x4A, 0x00))
@@ -194,17 +199,40 @@ def put_music(prg):
         put(0x910E + index * 10, header)
 
 
-def character(bag=()):
-    """The first character's record. HP 15 of 40, PP 5 of 9, one healing PSI,
-    drawn like the actors."""
+def character(bag=(), sprites=4, frames=0x8000):
+    """A character's record. HP 15 of 40, PP 5 of 9, one healing PSI, drawn like
+    the actors by default."""
     return (struct.pack("<3x4H6B3B2H5xBH", 40, 9, 11, 12, 13, 14, 15, 16, 17, 1, 0, 0, 0, 15, 5,
-                        4, 0x8000)
+                        sprites, frames)
             + bytes(bag).ljust(16, b"\0") + bytes((0, 0x80)).ljust(16, b"\0"))
 
 
+# The large one: 5 rows of 2 sprites, with other tiles for every other frame. The
+# two legs differ in the last rows of the walking picture.
+LARGE = {"sprites": 10, "frames": 0x8400}
+LARGE_TILES = 0xB0, 0xC0
+
+
+def characters():
+    return character() * 5 + character(**LARGE) + character()
+
+
+def put_large_character(prg, chr_):
+    at = world.SPRITES + LARGE["frames"] - 0x8000
+    for frame in range(8):
+        entry = struct.pack("<HBB", 0x8500, LARGE_TILES[frame & 1], 0x1D)
+        for fainted in (0, objects.FAINTED):
+            prg[at + fainted + frame * 4:at + fainted + frame * 4 + 4] = entry
+    for i in range(10):
+        prg[at + 0x100 + i * 4:at + 0x104 + i * 4] = bytes(
+            (0x10 + (i & 1) * 8, (i >> 1) * 8, 0x10, i))
+    first, other = (bank * 0x400 for bank in objects.ROBOT_CHR)
+    end = (LARGE_TILES[1] + 6 - 128) * 16
+    chr_[other:other + end] = chr_[first:first + end]
+
+
 def put_characters(prg):
-    for i in range(party.COUNT):
-        prg[party.CHARACTERS + i * 64:party.CHARACTERS + i * 64 + 64] = character()
+    prg[party.CHARACTERS:party.CHARACTERS + party.COUNT * 64] = characters()
     prg[party.SPREAD:party.SPREAD + 128] = bytes((VARIATION,)) * 128
     x, y = FEATHER_TO
     struct.pack_into("<2H", prg, party.HOOK, (x - 8) << 6, (y - 7) << 6 | 4)
@@ -349,7 +377,7 @@ def build():
             struct.pack_into("<H", prg, at + i * 2, 0x8000 + count * 2)
     at = 0x10 * 0x2000  # ...except number 7, with one door and one non-door
     struct.pack_into("<H", prg, at + 14, 0x8040)
-    struct.pack_into("<21H", prg, at + 0x40, 0x8120, *range(0x8140, 0x8600, 64), 0)
+    struct.pack_into("<22H", prg, at + 0x40, 0x8120, *range(0x8140, 0x8640, 64), 0)
     x, y, to_x, to_y = DOOR
     struct.pack_into("<4H", prg, at + 0x120, x << 6 | 1, y << 6 | 2, to_x << 6 | DOOR_SONG,
                      to_y << 6 | 4)
@@ -389,6 +417,9 @@ def build():
     prg[at + 0x5C6:at + 0x5C6 + len(PILOT_SCRIPT)] = PILOT_SCRIPT
     for i, path in enumerate(PILOT_PATHS):
         prg[at + 0x710 + i * 8:at + 0x710 + i * 8 + len(path)] = path
+    x, y = GIANT
+    struct.pack_into("<3H", prg, at + 0x600, x << 6 | 0x10, y << 6 | 4, 0x8000)
+    prg[at + 0x606:at + 0x606 + len(GIANT_SCRIPT)] = GIANT_SCRIPT
     put_ride(prg)
     for i in range(items.COUNT):
         struct.pack_into("<H", prg, items.ITEMS + i * 8, 0x8000)
@@ -415,6 +446,7 @@ def build():
         (0x10, 0x20, 0x10, 4, 0x18, 0x20, 0x10, 5, 0x10, 0x28, 0x12, 6, 0x18, 0x28, 0x50, 7))
     prg[world.SPRITE_PALETTES:world.SPRITE_PALETTES + 16] = bytes((15, 0x30, 0x16, 0x12) * 4)
     put_characters(prg)
+    put_large_character(prg, chr_)
     put_messages(prg, chr_)
     put_music(prg)
     put_title(prg, chr_)

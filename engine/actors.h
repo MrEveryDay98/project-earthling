@@ -45,7 +45,9 @@ typedef struct {
 // Members without sprites are not there. engine/motion.c moves them.
 #define FIRST_ACTOR 4
 #define MAX_ACTORS (FIRST_ACTOR + 40)
+#define ROBOT_SPRITES 10 // the one large party member's
 extern actor_t actors[MAX_ACTORS];
+extern uint8_t actors_front; // the large member, who is in front of everybody, or 0
 #define PLAYER (actors[0])
 
 extern uint8_t actors_script_chunk; // the ASSET_SCRIPTS id for this list

@@ -25,15 +25,42 @@ def _frames(prg, obj, banks):
     return bytes(out)
 
 
-def _figure(prg, entries, sprites, page):
+def _figure(prg, entries, sprites, page, moved={}):
     """Frames at these PRG offsets, with tiles 128-255 on a page of VRAM bank 1."""
     out = bytearray()
     for at in entries:
         for dx, dy, tile, flags in objects.picture(prg, at, sprites):
+            tile = moved.get(tile, tile)
             if tile & 128:
                 tile, flags = tile & 127 | page << 7, flags | 0x08
             out += bytes((dx, dy, tile, flags))
     return bytes(out)
+
+
+def _frame_entries(prg, record):
+    at = SPRITES + u16(prg, record + 0x1E) - 0x8000
+    return range(at, at + 32, 4)
+
+
+def robot_tiles(prg, chr_):
+    """The large party member's tiles 128-255, with those of the other leg in
+    places that no frame uses, and where these are.
+
+    The source switches between two CHR banks at every step instead.
+    """
+    record = objects.CHARACTERS + (objects.ROBOT - 1) * objects.CHARACTER_SIZE
+    used = {entry[2] for at in _frame_entries(prg, record)
+            for entry in objects.picture(prg, at, prg[record + 0x1D] & 15)}
+    first, other = (chr_[bank * 0x400:][:0x800] for bank in objects.ROBOT_CHR)
+    tiles, moved = bytearray(first), {}
+    free = iter(sorted(set(range(128, 256)) - used))
+    for tile in sorted(used):
+        at = (tile - 128) * 16
+        if at >= 0 and first[at:at + 16] != other[at:at + 16]:
+            moved[tile] = next(free)
+            to = (moved[tile] - 128) * 16
+            tiles[to:to + 16] = other[at:at + 16]
+    return bytes(tiles), moved
 
 
 def pack_figures(world, chunks, chunk_size):
@@ -41,16 +68,19 @@ def pack_figures(world, chunks, chunk_size):
 
     Returns a table of frame chunk, hardware sprites and offset, for each of the
     7 characters able and then fainted, and then for the vehicles. Characters
-    have 8 frames like actors; vehicles have two for each of 8 facings.
+    have 8 frames like actors, and the large one 8 more with the other leg;
+    vehicles have two for each of 8 facings.
     """
     prg, figures = world.prg, []
     for fainted in (0, objects.FAINTED):
         for number in range(objects.CHARACTER_COUNT):
             record = objects.CHARACTERS + number * objects.CHARACTER_SIZE
             sprites = prg[record + 0x1D] & 15
-            at = SPRITES + u16(prg, record + 0x1E) - 0x8000 + fainted
-            figures.append((sprites, _figure(
-                prg, range(at, at + 32, 4), sprites, sprites > 4)))
+            entries = [at + fainted for at in _frame_entries(prg, record)]
+            blob = _figure(prg, entries, sprites, sprites > 4)
+            if sprites > 4:
+                blob += _figure(prg, entries, sprites, 1, robot_tiles(prg, world.chr)[1])
+            figures.append((sprites, blob))
     for pointer, offsets, animated in objects.VEHICLES:
         entries = [SPRITES + pointer - 0x8000 + offset + step * 4
                    for facing, offset in enumerate(offsets)

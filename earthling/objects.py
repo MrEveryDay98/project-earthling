@@ -35,6 +35,7 @@ HIDE_IF_SET, HIDE_IF_CLEAR = 5, 6
 # 0x1E (frame pointer) say what they look like. Fainted ones use other frames.
 CHARACTERS, CHARACTER_SIZE, CHARACTER_COUNT = 0x31E40, 64, 7
 FAINTED = 0xA0
+ROBOT, ROBOT_CHR = 6, (0x70, 0x72)  # the large one, and a CHR bank for each leg
 # Vehicles, from the scripts' instructions for boarding them: the first frame
 # entry, the offset of the frame for each facing (0-7), and the facings in which
 # it takes turns with the next one.

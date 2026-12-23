@@ -10,6 +10,7 @@
 
 #include "actors.h"
 #include "command.h"
+#include "effects.h"
 #include "motion.h"
 #include "music.h"
 #include "pack.h"
@@ -348,10 +349,11 @@ void world_init(void) {
 }
 
 void world_run(void) {
-    uint8_t keys, moved, previous = J_SELECT;
+    uint8_t keys, moved, idle = 0, missed = 0, previous = J_SELECT;
     show(0);
     while (1) {
-        keys = joypad();
+        keys = joypad() | missed;
+        missed = 0;
         if (keys & ~previous & J_SELECT) return;
         if ((keys & ~previous & J_A) && !motion_busy) {
             talk();
@@ -367,6 +369,8 @@ void world_run(void) {
         else if (keys & J_UP) moved = motion_step(UP);
         else if (keys & J_LEFT) moved = motion_step(LEFT);
         else if (keys & J_RIGHT) moved = motion_step(RIGHT);
-        if (!moved) present();
+        if (moved) continue;
+        present();
+        if (!(++idle & 15)) missed = effect_quake(); // standing still takes ticks too
     }
 }

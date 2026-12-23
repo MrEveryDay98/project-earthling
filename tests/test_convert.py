@@ -117,7 +117,7 @@ class ActorsTest(unittest.TestCase):
     def test_records(self):
         lists, chunks = actors.pack_actors(world.World(fixture.build()), 0x4000)
         self.assertEqual(list(lists), [7])
-        self.assertEqual(lists[7][:4], bytes((19, fixture.LIST_CHR, 0x74, 0)))
+        self.assertEqual(lists[7][:4], bytes((20, fixture.LIST_CHR, 0x74, 0)))
         statue, _, ghost, gift = [
             struct.unpack_from("<2H5BH2BHB", lists[7], 4 + i * 16) for i in range(4)]
         solid = actors.SOLID | actors.TALKS
@@ -142,7 +142,31 @@ class ActorsTest(unittest.TestCase):
         self.assertEqual(figures[1], (1, 4, 0))  # the first chunk is full
         self.assertEqual(chunks[0][-128:-112], bytes((
             0, 0, 4, 1, 8, 0, 5, 1, 0, 8, 6, 1, 8, 8, 7, 0x21)))
+        # The large one has every frame twice, with some tiles of the other leg.
+        chunk, sprites, at = figures[objects.ROBOT - 1]
+        self.assertEqual(sprites, 10)
+        still, walking = fixture.LARGE_TILES
+        tiles = [chunks[chunk][at + frame * 40:][2:40:4] for frame in (0, 1, 8, 9)]
+        self.assertEqual(tiles[0], bytes(still + i for i in range(10)))
+        self.assertEqual(tiles[1], bytes(walking + i for i in range(10)))
+        self.assertEqual(tiles[2], tiles[0])
+        self.assertEqual(tiles[3], tiles[1][:6] + bytes((128, 129, 130, 131)))
         self.assertEqual({f[1] for f in figures[14:]}, {objects.VEHICLE_SPRITES})
+
+    def test_colors_are_distinct(self):
+        # Those that the engine may have to darken: all but the blacks.
+        colors = struct.unpack("<64H", gfx.nes_palettes_to_gbc(range(64)))
+        bright = [c for c in colors[16:] if c]
+        self.assertEqual(len(set(bright)), len(bright))
+
+    def test_large_member_tiles(self):
+        rom = fixture.build()
+        data = dict((a[:2], a[2]) for a in convert.assets(rom))[pack.CHR, 0x3F][-0x800:]
+        first, other = (gfx.nes_to_gb_tiles(rom.chr[bank * 0x400:][:0x800])
+                        for bank in objects.ROBOT_CHR)
+        moved = (fixture.LARGE_TILES[1] + 6 - 128) * 16
+        self.assertEqual(data[:64], other[moved:moved + 64])
+        self.assertEqual(data[64:], first[64:])
 
     def test_items(self):
         table = items.pack_items(fixture.build().prg)
@@ -154,7 +178,7 @@ class ActorsTest(unittest.TestCase):
 
     def test_party(self):
         prg = fixture.build().prg
-        self.assertEqual(party.characters(prg), fixture.character() * 7)
+        self.assertEqual(party.characters(prg), fixture.characters())
         self.assertEqual(party.rules(prg), bytes((fixture.VARIATION,)) * 128 + struct.pack(
             "<2H5B", *fixture.FEATHER_TO, 2, 0, fixture.HERBS, 0, 0)
             + struct.pack("<2H2B", *fights.DEFEAT, 0, fights.SONG) * 2)

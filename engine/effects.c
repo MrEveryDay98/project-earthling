@@ -4,13 +4,16 @@
 #include "effects.h"
 
 #include <gb/cgb.h>
+#include <rand.h>
 
 #include "pack.h"
 #include "screens.h"
+#include "state.h"
 
 #define COLORS 64 // 32 for the background, 32 for sprites
 #define MAP_COLORS 16
 #define STEPS 4
+#define QUAKES 248 // the event flag that makes the ground shake now and then
 
 static palette_color_t kept[COLORS];
 
@@ -91,18 +94,13 @@ void effect_leave(uint8_t how) BANKED {
 // A NES colour is a hue and 16 times its brightness, which goes down by one.
 void effect_darken(void) BANKED {
     static palette_color_t nes[64];
-    static uint8_t numbers[MAP_COLORS]; // so far
     uint8_t i, n;
     keep();
     pack_read(ASSET_RULES, 0, RULES_COLORS, nes, sizeof(nes));
     for (i = 0; i != MAP_COLORS; i++) {
         if (i == 14) continue; // used by the original's windows
-        n = numbers[i];
-        // White and black have several numbers.
-        if (nes[n] != kept[i])
-            for (n = 63; n && nes[n] != kept[i]; n--);
-        numbers[i] = n = n < 16 ? 15 : n - 16;
-        kept[i] = nes[n];
+        for (n = 63; n && nes[n] != kept[i]; n--);
+        kept[i] = nes[n < 16 ? 15 : n - 16];
     }
     tint(0, 0, MAP_COLORS);
 }
@@ -113,4 +111,21 @@ void effect_shake(void) BANKED {
         SCX_REG ^= 4;
         wait(2);
     }
+}
+
+uint8_t effect_quake(void) BANKED {
+    static palette_color_t before[MAP_COLORS];
+    uint8_t i, keys = 0;
+    if (!event_flag(QUAKES) || (rand() & 0xC0)) return 0;
+    keep();
+    for (i = 0; i != MAP_COLORS; i++) before[i] = kept[i];
+    effect_darken();
+    for (i = 0; i != 10; i++) { // the source plays sound 7 each time
+        SCX_REG ^= 4;
+        keys |= joypad();
+        wait(1);
+    }
+    for (i = 0; i != MAP_COLORS; i++) kept[i] = before[i];
+    tint(0, 0, MAP_COLORS);
+    return keys;
 }
