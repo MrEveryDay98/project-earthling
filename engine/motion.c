@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "actors.h"
+#include "battle.h"
 #include "pack.h"
 #include "screens.h"
 #include "script.h"
@@ -61,7 +62,7 @@ static uint8_t forced; // what the player must do, or 0
 // Each member does what the one ahead did a tick ago.
 static uint8_t last_way[PARTY], last_facing[PARTY];
 static uint8_t figures[PARTY]; // shown now: number in the asset + 1, 0 = nothing
-static uint8_t vehicle;
+uint8_t vehicle;
 static uint8_t height; // of the aeroplane: counts the ticks of taking off and landing
 static asset_t rails;
 static uint16_t rail; // offset of what the train does next
@@ -486,10 +487,16 @@ uint8_t motion_run(void) BANKED {
 }
 
 uint8_t motion_step(uint8_t direction) BANKED {
-    uint8_t moved;
+    uint8_t moved, number;
     motion_party();
     moved = tick(direction << 1);
-    if (touched) script_run(touched, EVENT_TOUCH, PLAYER.r.facing);
+    if (touched) {
+        script_run(touched, EVENT_TOUCH, PLAYER.r.facing);
+    } else if (!(way & NOWHERE) && !warped && !motion_busy) {
+        number = battle_meet(world_objects());
+        // Where a defeat leads, something is in the way.
+        if (number && !battle_run(number, 0)) motion_step(PLAYER.r.facing);
+    }
     return moved;
 }
 

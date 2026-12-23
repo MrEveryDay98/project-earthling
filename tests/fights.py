@@ -1,0 +1,102 @@
+"""Invented battles in the source game's layout, for the synthetic ROM."""
+import dataclasses
+import struct
+
+from earthling import battle, party, text, world
+
+ACTOR, TARGET = (text.STRING, 0x0580), (text.STRING, 0x0588)
+AMOUNT = (text.NUMBER, 0x0590, 2, 0)
+TEXTS = 600  # text number of battle message 0
+APPEARS, HITS, WON, LOST, HURT, FELL, RAN, LEVEL, GAIN = (
+    0x03, 0x04, 0x0D, 0x0E, 0x0C, 0x10, 0x43, 0x82, 0x86)
+END = (text.LINE,), (text.END,)
+MESSAGES = {TEXTS + number: [*tokens, *END] for number, tokens in {
+    APPEARS: [ACTOR, " is here."], HITS: [ACTOR, " hits."], WON: ["Well done."],
+    LOST: ["Too bad."], HURT: [TARGET, (text.LINE,), " loses ", AMOUNT, "."],
+    FELL: [TARGET, " falls."], RAN: [ACTOR, " leaves."], LEVEL: [ACTOR, " grows."],
+    GAIN: ["Fight ", AMOUNT, "."], 0x79: [TARGET, " melts."]}.items()}
+
+BLOB, GIANT = 1, 2  # enemies
+BLOBS, ONE_GIANT = 1, 2  # battles
+BLOB_NAME, GIANT_NAME = "Blob", "Giant"
+BLOB_EXPERIENCE, BLOB_MONEY, CHR_BANK, SONG = 2, 25, 5, 3
+SHAPE = [bytes(range(row * 4, row * 4 + 4)) for row in range(3)]
+GROWTH = 100, 6  # experience of level 1: 12 * 100 / 256; gain in fight
+NEXT_LEVEL = 36 * 100 // 256
+DEFEAT = (330, 420)
+SLOT = battle.ACTIONS + 0x115 - battle.BATTLE + 0x8000  # room for scripts
+SCRIPTS = {
+    0x01: bytes((0x51, 0x68, HITS, 0x60, 0, 0x40, 0x06, 0)),
+    0x48: bytes((0x68, RAN, 0x54, 0x11, 0)),
+    0x5E: bytes((0x68, APPEARS, 0)),
+}
+
+
+def put(prg):
+    def name(at, value):
+        prg[at:at + len(value)] = bytes(map(text.tile, value))
+        return 0x8000 + at
+
+    def enemy(number, name_at, hp, offense, speed, experience=0, money=0):
+        struct.pack_into("<3B4H5B8B3H2B", prg, battle.ENEMIES + number * 32, 0, 0, 0,
+                         hp | 1 << 12 | 1 << 10, 0, offense, 5, 1, speed, 1, 1, 1,
+                         *[1] * 8, name_at, experience, money, 0, CHR_BANK)
+
+    enemy(BLOB, name(0xC00, BLOB_NAME), 8, 2, 5, BLOB_EXPERIENCE, BLOB_MONEY)
+    enemy(GIANT, name(0xC10, GIANT_NAME), 900, 900, 200)
+    nobody = battle.NOBODY, 0
+    for number in range(battle.GROUP_COUNT):
+        members = {BLOBS: ((BLOB, 1), nobody, (BLOB, 2), (BLOB, 0x83)),
+                   ONE_GIANT: (nobody, (GIANT, 0), nobody, nobody)}.get(number, (nobody,) * 4)
+        at = battle.GROUPS + number * 10
+        prg[at:at + 10] = bytes((*sum(members, ()), 0 << 5 | 1, SONG << 4 | 1))
+    prg[battle.POSITIONS + 4:battle.POSITIONS + 8] = bytes((20, 12, 4, 26))
+    prg[battle.PALETTES + 32:battle.PALETTES + 64] = bytes((0x0F, 0x30, 0x16, 0x12)) * 8
+
+    shape = battle.SHAPES + 0x20
+    for i in range(16):
+        struct.pack_into("<H", prg, battle.SHAPES + i * 2,
+                         shape - battle.BATTLE + 0x8000 + (3 if i == 1 else 0))
+    prg[shape + 3:shape + 6] = bytes((len(SHAPE), len(SHAPE[0]), 0))
+    prg[shape + 6:shape + 6 + 12] = b"".join(SHAPE)
+    for i in range(1, 17):
+        struct.pack_into("<H", prg, battle.OVERLAYS + i * 3 + 1, 0x8000)
+
+    at = SLOT + 1  # a script that only ends is before the others
+    for action in range(battle.ACTION_COUNT):
+        script = SCRIPTS.get(action, b"")
+        struct.pack_into("<H", prg, battle.ACTIONS + action * 2, at if script else SLOT)
+        prg[battle.BATTLE + at - 0x8000:battle.BATTLE + at - 0x8000 + len(script)] = script
+        at += len(script)
+    prg[battle.ACTION_TARGETS] = battle.OPPONENT << 4  # of action 1
+    for number in range(battle.MESSAGE_COUNT):
+        used = TEXTS + number in MESSAGES
+        struct.pack_into("<H", prg, battle.MESSAGES + number * 2, used and TEXTS + number)
+    prg[world.GROWTH + 8:world.GROWTH + 16] = bytes((GROWTH[0], 0, 0, GROWTH[1], 0, 0, 0, 0))
+    prg[battle.ENCOUNTER_RATES + 1:battle.ENCOUNTER_RATES + 9] = b"\xff" * 8
+    prg[battle.ENCOUNTER_LISTS + 16:battle.ENCOUNTER_LISTS + 32] = bytes((BLOBS, 0)) * 8
+    for i in range(2):
+        struct.pack_into("<2H", prg, party.DEFEAT + i * 4, (DEFEAT[0] - 8) << 6 | SONG,
+                         (DEFEAT[1] - 7) << 6)
+
+
+def dangerous(rom):
+    """The ROM with battles at nearly every step in object list 7."""
+    prg = bytearray(rom.prg)
+    prg[battle.ENCOUNTER_AREAS + 7] = 1 << 3 | 1
+    return dataclasses.replace(rom, prg=bytes(prg))
+
+
+def peaceful(rom):
+    """The ROM without random battles."""
+    prg = bytearray(rom.prg)
+    prg[battle.ENCOUNTER_RATES:battle.ENCOUNTER_RATES + 9] = bytes(9)
+    return dataclasses.replace(rom, prg=bytes(prg))
+
+
+def with_statue(rom, number):
+    """The ROM with a statue that starts a battle, then states a number."""
+    prg, statue = bytearray(rom.prg), 0x20140
+    script = bytes((0x0A, 14, 0x44, number, 0x57, 0x08, 7, 0, 0x00))
+    prg[statue + 6:statue + 6 + len(script)] = script
+    return dataclasses.replace(rom, prg=bytes(prg))

@@ -12,7 +12,6 @@
 #define COLUMNS DIALOGUE_COLUMNS
 #define ROWS DIALOGUE_ROWS
 #define HEIGHT (ROWS + 2)
-#define SCREEN_HEIGHT 18
 #define FONT_CHR 31 // its upper half: characters 0x80-0xFF, tile = character
 
 #define CODE_END 0x00
@@ -45,6 +44,7 @@
 #define INSERT_PLAYER 0x7420
 #define INSERT_NUMBER 0x002A
 #define INSERT_ACCOUNT 0x7412
+#define INSERT_EARNED 0x7415
 
 static const palette_color_t palette[4] = {
     RGB(0, 0, 0), RGB(16, 16, 16), RGB(31, 31, 31), RGB(31, 31, 31)};
@@ -53,17 +53,17 @@ uint8_t dialogue_lines[ROWS][COLUMNS]; // what is on screen, for scrolling
 #define lines dialogue_lines
 uint8_t menu_text[MENU_ROWS][COLUMNS];
 static uint8_t column, row;
-static uint8_t unread; // lines started since the last button press
+uint8_t dialogue_unread; // lines started since the last button press
 static uint8_t is_open;
-static uint8_t top; // first row on the window layer; below the menu if one is open
+uint8_t dialogue_top; // first row on the window layer; below the menu if one is open
 static uint8_t menu_rows;
 static uint8_t cash_shown;
 static uint8_t is_read; // no need to wait for a button before moving on
 
-static void wait_for_button(void) {
+void dialogue_wait(void) {
     while (joypad() & KEYS) vsync();
     while (!(joypad() & KEYS)) vsync();
-    unread = 0;
+    dialogue_unread = 0;
 }
 
 static void clear_line(uint8_t y) {
@@ -71,29 +71,29 @@ static void clear_line(uint8_t y) {
     for (x = 0; x != COLUMNS; x++) lines[y][x] = CHAR_SPACE;
 }
 
-static void draw_lines(void) {
-    set_win_tiles(1, top + 1, COLUMNS, ROWS, lines[0]);
+void dialogue_draw_lines(void) {
+    set_win_tiles(1, dialogue_top + 1, COLUMNS, ROWS, lines[0]);
 }
 
-static void new_line(void) {
+void dialogue_new_line(void) {
     uint8_t x, y;
     column = 0;
     if (row + 1 != ROWS) {
         row++;
     } else {
-        if (unread == ROWS) wait_for_button(); // never scroll away unread text
+        if (dialogue_unread == ROWS) dialogue_wait(); // never scroll away unread text
         for (y = 0; y != ROWS - 1; y++)
             for (x = 0; x != COLUMNS; x++) lines[y][x] = lines[y + 1][x];
         clear_line(ROWS - 1);
-        draw_lines();
+        dialogue_draw_lines();
     }
-    unread++;
+    dialogue_unread++;
 }
 
-static void put(uint8_t character) {
+void dialogue_put(uint8_t character) {
     if (column == COLUMNS) return;
     lines[row][column] = character;
-    set_win_tile_xy(++column, top + row + 1, character);
+    set_win_tile_xy(++column, dialogue_top + row + 1, character);
     if (joypad() & J_B) return; // hold B to skip ahead
     vsync();
     vsync();
@@ -117,12 +117,12 @@ static void put_name(uint16_t insert) {
         : insert == INSERT_LEADER ? state.party[0]
         : (uint8_t)((insert - INSERT_FIRST_NAME) >> 6) + 1;
     if (*answer) {
-        while (*answer) put(*answer++);
+        while (*answer) dialogue_put(*answer++);
         return;
     }
     if (character > CHARACTERS) character = 1;
     dialogue_name(character, name);
-    for (i = 0; name[i]; i++) put(name[i]);
+    for (i = 0; name[i]; i++) dialogue_put(name[i]);
 }
 
 static void put_number(uint32_t value) {
@@ -131,7 +131,7 @@ static void put_number(uint32_t value) {
         digits[n++] = CHAR_ZERO + (uint8_t)(value % 10);
         value /= 10;
     } while (value);
-    while (n) put(digits[--n]);
+    while (n) dialogue_put(digits[--n]);
 }
 
 static void draw_cash(void) { // on the top box only
@@ -181,14 +181,14 @@ void dialogue_init(void) {
 
 static void open(void) {
     uint8_t i;
-    top = cash_shown = 0;
+    dialogue_top = cash_shown = 0;
     for (i = 0; i != ROWS; i++) clear_line(i);
     draw_frame(0, ROWS);
-    draw_lines();
+    dialogue_draw_lines();
     raise_window(HEIGHT);
     SHOW_WIN;
     column = row = 0;
-    unread = is_open = 1;
+    dialogue_unread = is_open = 1;
     is_read = 1;
 }
 
@@ -201,14 +201,34 @@ void dialogue_show_cash(void) {
 void dialogue_open_menu(uint8_t rows) {
     if (!is_open) open();
     menu_rows = rows;
-    top = rows + 2; // redraw the window further down first, out of sight
-    draw_frame(top, ROWS);
-    draw_lines();
-    raise_window(top + HEIGHT);
+    dialogue_top = rows + 2; // redraw the window further down first, out of sight
+    draw_frame(dialogue_top, ROWS);
+    dialogue_draw_lines();
+    raise_window(dialogue_top + HEIGHT);
     draw_frame(0, rows);
     dialogue_draw_menu();
-    unread = 0;
+    dialogue_unread = 0;
     is_read = 1;
+}
+
+void dialogue_clear(void) {
+    uint8_t i;
+    for (i = 0; i != ROWS; i++) clear_line(i);
+    draw_frame(dialogue_top, ROWS);
+    dialogue_draw_lines();
+    column = row = 0;
+    dialogue_unread = 1;
+}
+
+void dialogue_open_battle(uint8_t rows) {
+    menu_rows = rows;
+    dialogue_top = rows + 1; // the boxes share a border
+    cash_shown = 0;
+    is_open = is_read = 1;
+    draw_frame(0, rows);
+    dialogue_clear();
+    move_win(DEVICE_WINDOW_PX_OFFSET_X, (SCREEN_HEIGHT - 1 - rows - HEIGHT) << 3);
+    SHOW_WIN;
 }
 
 void dialogue_draw_menu(void) {
@@ -223,11 +243,11 @@ void dialogue_open_page(void) {
 }
 
 void dialogue_close_menu(void) {
-    top = 0;
+    dialogue_top = 0;
     draw_frame(0, ROWS);
-    draw_lines();
+    dialogue_draw_lines();
     raise_window(HEIGHT);
-    unread = 0;
+    dialogue_unread = 0;
     is_read = 1;
 }
 
@@ -248,13 +268,13 @@ static void print(uint16_t message) {
 
     while (*text != CODE_END) {
         switch (*text) {
-            case CODE_LINE: new_line(); break;
-            case CODE_PAUSE: wait_for_button(); unread = 1; break;
+            case CODE_LINE: dialogue_new_line(); break;
+            case CODE_PAUSE: dialogue_wait(); dialogue_unread = 1; break;
             case CODE_STRING:
                 insert = text[1] | ((uint16_t)text[2] << 8);
                 text += 2;
                 if (insert == INSERT_ITEM || insert == INSERT_USED_ITEM)
-                    for (i = 0; script_item_name[i]; i++) put(script_item_name[i]);
+                    for (i = 0; script_item_name[i]; i++) dialogue_put(script_item_name[i]);
                 else
                     put_name(insert);
                 break;
@@ -262,9 +282,10 @@ static void print(uint16_t message) {
                 insert = text[1] | ((uint16_t)text[2] << 8);
                 text += 4;
                 put_number(insert == INSERT_NUMBER ? script_number
-                           : insert == INSERT_ACCOUNT ? state.account : 0);
+                           : insert == INSERT_ACCOUNT ? state.account
+                           : insert == INSERT_EARNED ? state.earned : 0);
                 break;
-            default: put(*text);
+            default: dialogue_put(*text);
         }
         text++;
     }
@@ -276,8 +297,8 @@ static void begin(uint8_t wait) {
         open();
         return;
     }
-    if (wait && !is_read) wait_for_button();
-    if (column) new_line();
+    if (wait && !is_read) dialogue_wait();
+    if (column) dialogue_new_line();
 }
 
 void dialogue_show(uint16_t message) {
@@ -303,8 +324,8 @@ uint8_t dialogue_choose(uint16_t options) {
     RESTORE_BANK;
     previous = 0xFF;
     while (1) {
-        set_win_tile_xy(1, top + row + 1, second ? CHAR_SPACE : CHAR_CURSOR);
-        set_win_tile_xy(1 + SECOND_OPTION, top + row + 1, second ? CHAR_CURSOR : CHAR_SPACE);
+        set_win_tile_xy(1, dialogue_top + row + 1, second ? CHAR_SPACE : CHAR_CURSOR);
+        set_win_tile_xy(1 + SECOND_OPTION, dialogue_top + row + 1, second ? CHAR_CURSOR : CHAR_SPACE);
         vsync();
         keys = joypad();
         previous = keys & ~previous; // newly pressed
@@ -315,7 +336,7 @@ uint8_t dialogue_choose(uint16_t options) {
     }
     lines[row][second ? SECOND_OPTION : 0] = CHAR_CURSOR;
     while (joypad() & KEYS) vsync();
-    unread = 0;
+    dialogue_unread = 0;
     is_read = 1;
     return previous & J_B ? 2 : second;
 }
@@ -326,7 +347,7 @@ uint8_t dialogue_is_open(void) {
 
 void dialogue_close(void) {
     if (!is_open) return;
-    if (!is_read) wait_for_button();
+    if (!is_read) dialogue_wait();
     while (joypad() & KEYS) vsync();
     HIDE_WIN;
     is_open = 0;

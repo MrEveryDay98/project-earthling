@@ -3,6 +3,7 @@ import struct
 
 from earthling import items, objects, party, text, title, world
 from earthling.ines import NesRom
+from tests import fights
 
 START = (100, 200)
 STATUE = (98, 200)  # stands still
@@ -117,6 +118,7 @@ MESSAGES = {
     1742: [BULLET + "No use.", (text.LINE,), (text.END,)],
     1743: [BULLET + "Unfolded.", (text.LINE,), (text.END,)],
     929: [BULLET + "Nothing left.", (text.LINE,), (text.END,)],
+    **fights.MESSAGES,
 }
 _CODES = {text.END: 0, text.LINE: 1, text.STOP: 2, text.PAUSE: 3, text.JUMP: 4,
           text.MOVE: 0x20, text.STRING: 0x21, text.REPEAT: 0x22, text.NUMBER: 0x23}
@@ -416,4 +418,5 @@ def build():
     put_messages(prg, chr_)
     put_music(prg)
     put_title(prg, chr_)
+    fights.put(prg)
     return NesRom(bytes(prg), bytes(chr_), 4, True)

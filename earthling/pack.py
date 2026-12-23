@@ -7,8 +7,8 @@ Keep in sync with engine/pack.h.
 import struct
 
 BANK = 0x4000
-PACK_BANK = 8
-CODE_BANKS = 0, 2, 4, 6  # "#pragma bank" in the engine
+PACK_BANK = 16
+CODE_BANKS = 0, 2, 4, 6, 8, 10  # "#pragma bank" in the engine
 VERSION = 1
 MAX_ENTRIES = 255
 
@@ -17,6 +17,7 @@ ALIGN = 16  # required by the GBC's VRAM DMA
 (CHR, REGION, TILESET, AREA, DOORS, PLAYER, START, TEXT_INDEX,
  TEXT, ACTORS, FRAMES, SCRIPTS, ITEMS, MUSIC, CHARACTERS, RULES,
  PICTURE, NAMES) = range(1, 19)
+BATTLE = 19
 
 
 def build(assets):

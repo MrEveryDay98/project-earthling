@@ -281,6 +281,10 @@ void world_store(void) {
     state.facing = PLAYER.r.facing;
 }
 
+uint8_t world_objects(void) {
+    return current.objects;
+}
+
 uint8_t world_area(void) {
     return current.area;
 }

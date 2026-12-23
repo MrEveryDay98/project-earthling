@@ -5,7 +5,7 @@
 #include "pack.h"
 
 // Increase when state_t changes, so that older saves are not misread.
-#define SAVE_VERSION 3
+#define SAVE_VERSION 5
 
 typedef struct {
     char magic[4];
@@ -43,6 +43,16 @@ void state_new(void) {
         pack_read(ASSET_CHARACTERS, 0, (uint16_t)i * sizeof(character_t), state.characters + i,
                   sizeof(character_t));
     pack_read(ASSET_RULES, 0, RULES_HERBS, &state.herbs, 1);
+    pack_read(ASSET_RULES, 0, RULES_AREAS, state.areas, 2);
+    state_set_home();
+}
+
+void state_set_home(void) {
+    state.home_x = state.x;
+    state.home_y = state.y;
+    state.home_facing = state.facing;
+    state.home_song = state.song;
+    state.earned = 0;
 }
 
 static uint16_t sum(const uint8_t *data) {

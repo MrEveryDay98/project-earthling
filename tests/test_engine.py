@@ -11,7 +11,7 @@ from pathlib import Path
 
 from earthling import __main__ as cli
 from earthling import convert, gfx, ines, pack, text, world
-from tests import fixture
+from tests import fights, fixture
 
 try:
     from pyboy import PyBoy
@@ -830,6 +830,85 @@ class EngineTest(unittest.TestCase):
         machine.press("down")
         machine.check(self)
 
+    def battle(self, gb, *keys, ends=(), limit=3000):
+        """Presses the keys in the commands' menu. Returns the lines shown after that,
+        until the menu is back or the window has gone, or a line starts with ends."""
+        for key in keys:
+            gb.button(key, 4)
+            gb.tick(20, False)
+        seen, quiet = [], 0
+        for _ in range(limit // 4):
+            gb.tick(4, False)
+            open_ = gb.memory[0xFF40] & 0x20
+            quiet = 0 if open_ else quiet + 1
+            if quiet > 40:
+                return seen
+            page = self.rows(gb, 0, 9) if open_ else []
+            if any(line[1:] == "Fight    Auto" for line in page):
+                return seen
+            for line in page[1:]:
+                if line.endswith(".") and line not in seen:
+                    seen.append(line)
+            if any(line.startswith(ends) for line in page if ends):
+                return seen
+        self.fail(f"the battle hangs: {seen}")
+
+    def test_battle(self):
+        rom = fights.with_statue(fixture.build(), fights.BLOBS)
+        gb = self.start(rom, actors=True).gb
+        self.answer(gb, "left")
+        before, world = self.palettes(gb), self.sprites(gb)
+        gb.button("a", 4)
+        seen = self.battle(gb)
+        self.assertIn("Blob A is here.", seen)
+        self.assertIn("Blob B is here.", seen)
+        self.assertNotIn("Blob C is here.", seen)  # it only waits
+        self.assertEqual(self.rows(gb, 1, 1), ["Name     1  15   5"])
+        self.assertNotEqual(self.palettes(gb), before)
+        drawn = [gb.memory[0, 0x9800 + y * 32 + x] for y in range(10) for x in range(21)]
+        self.assertEqual(sum(128 <= tile < 128 + 12 for tile in drawn), 24)
+
+        # The script goes on after the battle.
+        count = f"I count {fights.NEXT_LEVEL - 2 * fights.BLOB_EXPERIENCE}."
+        seen = []
+        for _ in range(8):
+            seen += self.battle(gb, "a", "a", ends=count)
+            if count in seen:
+                break
+        for line in ("Name hits.", "Blob A melts.", "Blob B melts.", "Well done.", "Name grows."):
+            self.assertIn(line, seen)
+        gb.button("a", 4)
+        gb.tick(60, False)
+        self.assertEqual(self.palettes(gb), before)
+        self.assertEqual(len(self.sprites(gb)), len(world))  # one of them wanders
+
+    def test_defeat(self):
+        rom = fights.with_statue(fixture.build(), fights.ONE_GIANT)
+        gb = self.start(rom, actors=True).gb
+        self.answer(gb, "left")
+        gb.button("a", 4)
+        self.battle(gb)
+        seen = self.battle(gb, "a", "a")
+        self.assertIn("Giant hits.", seen)
+        self.assertIn("Too bad.", seen)
+        gb.tick(60, False)
+        x, y = fights.DEFEAT
+        self.assertAt(gb, (x, y - 1))  # a step ahead of where it sends the party
+
+    def test_random_battles(self):
+        machine = self.start(fights.dangerous(fixture.build()))
+        gb = machine.gb
+        gb.button("right", 4)
+        self.assertIn("Blob A is here.", self.battle(gb))
+        for _ in range(20):  # half of the tries succeed
+            seen = self.battle(gb, "right", "down", "down", "a")
+            if not gb.memory[0xFF40] & 0x20:
+                break
+        self.assertIn("Name leaves.", seen)
+        machine.model.step("right")
+        gb.tick(60, False)
+        machine.check(self)  # everything is back
+
     def test_music(self):
         machine = self.start(fixture.build(), sound=True)
         gb = machine.gb
@@ -895,7 +974,7 @@ class EngineTest(unittest.TestCase):
     def test_real_world_random_walk(self):
         rom = ines.parse(Path(os.environ["EARTHLING_ROM"]).read_bytes())
         world.check_supported(rom)
-        machine = self.start(rom)
+        machine = self.start(fights.peaceful(rom))
         chooser = random.Random(int(os.environ.get("EARTHLING_SEED", "1")))
         key, doors, places = "left", 0, set()
         machine.check(self)

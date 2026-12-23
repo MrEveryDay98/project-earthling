@@ -5,6 +5,7 @@
 
 // How the party travels
 enum { ON_FOOT, ABSENT, AEROPLANE, TANK, BOAT, TRAIN, ROPEWAY };
+extern uint8_t vehicle;
 
 #define MOTION_KEEPS_ACTORS 2 // even where another object list begins
 #define MOTION_HIDES_ACTORS 4 // nobody is seen from the train

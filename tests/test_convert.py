@@ -1,9 +1,10 @@
 import struct
 import unittest
 
-from earthling import (actors, convert, dialogue, gfx, ines, items, music, objects, pack, party,
-                       songs, text, title, world)
-from tests import fixture
+from earthling import (actors, battle, convert, dialogue, gfx, ines, items, music, objects, pack,
+                       party, songs, text, title, world)
+from earthling import fights as fight_assets
+from tests import fights, fixture
 
 
 class InesTest(unittest.TestCase):
@@ -155,7 +156,8 @@ class ActorsTest(unittest.TestCase):
         prg = fixture.build().prg
         self.assertEqual(party.characters(prg), fixture.character() * 7)
         self.assertEqual(party.rules(prg), bytes((fixture.VARIATION,)) * 128 + struct.pack(
-            "<2H3B", *fixture.FEATHER_TO, 2, 0, fixture.HERBS))
+            "<2H5B", *fixture.FEATHER_TO, 2, 0, fixture.HERBS, 0, 0)
+            + struct.pack("<2H2B", *fights.DEFEAT, 0, fights.SONG) * 2)
 
 
 class SongsTest(unittest.TestCase):
@@ -299,6 +301,80 @@ class TitleTest(unittest.TestCase):
                          ["Once there was a", "test, and it", "passed.", "It was short."])
         self.assertEqual(first[0][-2], "")  # a new paragraph
         self.assertEqual(second[0][-1], "The end of it.")  # a gap within a sentence
+
+
+class BattleTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rom = fixture.build()
+        cls.prg = cls.rom.prg
+
+    def test_enemies_and_groups(self):
+        blob = battle.enemies(self.prg)[fights.BLOB]
+        self.assertEqual("".join(map(text.char, blob.name)), fights.BLOB_NAME)
+        self.assertEqual((blob.hp, blob.offense, blob.defense, blob.speed), (8, 2, 5, 5))
+        self.assertEqual((blob.shape, blob.palette, blob.raised, blob.overlay), (1, 1, 0, 0))
+        self.assertEqual((blob.exp, blob.money, blob.item),
+                         (fights.BLOB_EXPERIENCE, fights.BLOB_MONEY, 0))
+        group = battle.groups(self.prg)[fights.BLOBS]
+        self.assertEqual(group.members, (battle.Member(fights.BLOB, 1, False), None,
+                                         battle.Member(fights.BLOB, 2, False),
+                                         battle.Member(fights.BLOB, 3, True)))
+        self.assertEqual((group.kind, group.formation, group.song), (0, 1, fights.SONG))
+        self.assertEqual(battle.shape(self.prg, 1), (0, fights.SHAPE))
+
+    def test_actions(self):
+        starts = battle.action_starts(self.prg)
+        self.assertEqual(list(battle.instructions(self.prg, starts[0x48]).values()), [
+            (0x68, fights.RAN), (0x54, None), (0x11, None), (0, None)])
+        self.assertEqual(battle.action_targets(self.prg)[:4], [0, battle.OPPONENT, 0, 0])
+
+    def test_encounters(self):
+        prg = fights.dangerous(self.rom).prg
+        areas = battle.encounters(prg, bytes(64))
+        self.assertEqual([i for i, area in enumerate(areas) if area.rate], [7])
+        self.assertEqual(areas[7].battles, (fights.BLOBS, 0) * 8)
+        self.assertEqual(battle.encounter_rates(prg), (0,) + (255,) * 8)
+
+    def test_formulas(self):
+        self.assertEqual(battle.attack_damage(100, 40), 80)
+        self.assertEqual(battle.attack_damage(40, 100), 5)
+        self.assertEqual(battle.attack_damage(1, 200), 1)
+        self.assertEqual(battle.vary(self.prg, 100, 0), 110)  # by the fixture's 10 percent
+        self.assertEqual(battle.vary(self.prg, 100, 1), 90)
+        self.assertTrue(battle.dodges(100, 100, 26))
+        self.assertFalse(battle.dodges(100, 100, 27))
+        self.assertFalse(battle.is_critical(100, 100, 26))
+        self.assertTrue(battle.is_critical(100, 100, 25))
+        growth = battle.growth(self.prg)[1]
+        self.assertEqual(battle.experience_needed(growth, 2), fights.NEXT_LEVEL)
+        self.assertEqual(battle.stat_gain(fights.GROWTH[1], 0xFF), 4)
+        self.assertEqual(battle.points_gain(100, 97, 0xF0), 5)  # slower near the goal
+        self.assertEqual(battle.points_gain(100, 120, 0xF0), 1)
+
+    def test_side_by_side(self):
+        self.assertEqual(fight_assets.place([4]), ([8], [0], 0))
+        columns, raised, scroll = fight_assets.place([4, 4, 5])
+        ends = [x + width for x, width in zip(columns, (4, 4, 5))]
+        self.assertTrue(all(a < b for a, b in zip(ends, columns[1:])))
+        self.assertEqual((raised, scroll), ([0, 0, 0], 4))
+        self.assertEqual(fight_assets.place([9, 9, 9]), ([0, 5, 11], [0, 2, 0], 0))
+
+    def test_assets(self):
+        data, texts = fight_assets.assets(self.rom)
+        blob = data[fights.BLOB * 32:][:32]
+        name = blob[24] | blob[25] << 8
+        self.assertEqual("".join(map(text.char, data[name:name + 4])), fights.BLOB_NAME)
+        group = data[battle.ENEMY_COUNT * 32 + fights.BLOBS * 16:][:16]
+        self.assertEqual(group[:2] + group[3:5] + group[6:8] + group[9:11], bytes((
+            fights.BLOB, 1, battle.NOBODY, 0, fights.BLOB, 2, fights.BLOB, 0x83)))
+        self.assertLess(group[8], group[2])  # the original's order from left to right
+        self.assertLess(group[2], group[11])
+        self.assertEqual(group[12:15], bytes((0, 1, fights.SONG)))
+        at = texts[fights.HURT * 2] | texts[fights.HURT * 2 + 1] << 8
+        words = bytes((0x11, *map(text.tile, " loses "), 0x13, text.tile("."), 0))
+        self.assertEqual(texts[at:at + len(words)], words)
+        self.assertEqual(texts[texts[0] | texts[1] << 8], 0)  # an unused one
 
 
 class PackTest(unittest.TestCase):

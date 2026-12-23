@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "actors.h"
+#include "battle.h"
 #include "effects.h"
 #include "menu.h"
 #include "motion.h"
@@ -57,6 +58,7 @@ static uint8_t warp;
 static uint16_t warp_x, warp_y;
 static uint8_t warp_facing, warp_song;
 static uint8_t leaving; // how the picture goes, see effects.h
+static uint8_t lost; // a battle
 
 // Selecting an item also makes its price the number.
 void script_select(uint8_t number) {
@@ -287,7 +289,7 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
                 }
                 continue;
 
-            case 0x1B: fail = 1; break; // no money earned: there are no battles
+            case 0x1B: fail = !state.earned; break;
             case 0x1D: script_number = next16(); continue;
             case 0x1E: fail = script_number < next16(); break;
             case 0x58: script_number = state.cash; continue;
@@ -358,12 +360,22 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
                 else state.account -= script_number;
                 break;
 
-            case 0x57: { // everybody is at level 1, without any experience
-                uint8_t needed;
-                pack_read(ASSET_START, 0, START_EXPERIENCE + member, &needed, 1);
-                script_number = needed;
+            case 0x57:
+                world_store();
+                state_set_home();
+                script_number = battle_to_next_level(member);
                 continue;
-            }
+            case 0x41:
+                warp = 1;
+                warp_x = state.home_x;
+                warp_y = state.home_y;
+                warp_facing = state.home_facing;
+                warp_song = state.home_song;
+                continue;
+            case 0x44:
+                if (battle_run(next(), 1)) continue;
+                lost = 1;
+                return;
             case 0x66: title_ask_player(); continue;
             case 0x56: world_store(); state_save(); continue;
             case 0x0F: dialogue_close(); reset(); continue;
@@ -416,7 +428,7 @@ uint8_t script_use(uint8_t number, uint8_t event, uint8_t what, uint8_t player_f
 uint8_t script_run(uint8_t number, uint8_t event, uint8_t player_facing) BANKED {
     const actor_t *actor;
     uint8_t shown = 0, resume = 0;
-    warp = 0;
+    warp = lost = 0;
     member = state.party[0];
     do {
         actor = actor_get(number);
@@ -431,6 +443,11 @@ uint8_t script_run(uint8_t number, uint8_t event, uint8_t player_facing) BANKED 
             execute(actor, event, player_facing);
         }
         resume = 0;
+        if (lost) { // The party is elsewhere. A step ahead sets off what follows.
+            finish();
+            motion_step(PLAYER.r.facing);
+            return 1;
+        }
         if (triggered) {
             number = actor_in_slot(triggered - 1);
             event = EVENT_TRIGGER;

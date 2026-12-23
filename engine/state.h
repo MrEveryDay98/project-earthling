@@ -49,6 +49,10 @@ typedef struct {
     uint8_t repel; // weak enemies still to keep away
     // Zero-terminated characters: the favourite food, and who holds the console
     uint8_t food[FOOD_LENGTH + 1], player[PLAYER_LENGTH + 1];
+    uint8_t areas[2]; // encounters of areas that change with the story
+    uint32_t earned; // in battles since the last report
+    uint16_t home_x, home_y; // where the party last reported
+    uint8_t home_facing, home_song;
 } state_t;
 
 extern state_t state;
@@ -64,6 +68,7 @@ uint8_t gift_flag(uint16_t flag);
 extern uint8_t state_slot; // where state_save() puts the game
 
 void state_new(void);
+void state_set_home(void); // here, and nothing has been earned since
 void state_save(void);
 // Returns 0, leaving the state alone, if the slot is empty.
 uint8_t state_load(uint8_t slot);

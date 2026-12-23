@@ -3,7 +3,7 @@
 #define PACK_H
 #include <gb/gb.h>
 
-#define PACK_BANK 8
+#define PACK_BANK 16
 #define PACK_VERSION 1
 
 // First and last lines of functions that map banks but may be called from
@@ -29,7 +29,8 @@ enum {
     ASSET_CHARACTERS,
     ASSET_RULES,
     ASSET_PICTURE,
-    ASSET_NAMES
+    ASSET_NAMES,
+    ASSET_BATTLE // 0: data, see battle.h; 1: texts
 };
 
 // ASSET_START: x, y, experience to level 2 for characters 0-7, song
@@ -38,10 +39,13 @@ enum {
 #define START_SIZE 13
 
 // ASSET_RULES: variation in percent, destination (x, y, facing, song), herbs,
+// encounters of two areas that change with the story, two more destinations,
 // all colours of the NES
 #define RULES_HOOK 128
 #define RULES_HERBS 134
-#define RULES_COLORS 135
+#define RULES_AREAS 135
+#define RULES_DEFEAT 137
+#define RULES_COLORS 149
 
 typedef struct {
     uint8_t name[16]; // zero-terminated characters

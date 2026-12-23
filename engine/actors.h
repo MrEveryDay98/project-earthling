@@ -80,6 +80,7 @@ void world_return(void);
 uint8_t world_ahead(uint8_t flag);
 // In world.c: the area the player is in; 1 and 2 are the outdoor world.
 uint8_t world_area(void);
+uint8_t world_objects(void); // the number of the object list
 // In world.c: copies the player's position to the state, for saving.
 void world_store(void);
 

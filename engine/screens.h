@@ -22,6 +22,7 @@ void dialogue_init(void);
 #define CHAR_MELODY 0x96
 #define CHAR_CURSOR 0xFF
 
+#define SCREEN_HEIGHT 18
 #define DIALOGUE_COLUMNS 18
 #define DIALOGUE_ROWS 4
 #define MENU_ROWS 8
@@ -49,5 +50,16 @@ void dialogue_open_menu(uint8_t rows);
 void dialogue_draw_menu(void); // after changing menu_text
 void dialogue_close_menu(void);
 void dialogue_open_page(void); // an empty box that fills the screen
+
+// For battles: a second box that shares its lower border with the window. The
+// functions above that wait or scroll don't know about it.
+void dialogue_open_battle(uint8_t rows);
+void dialogue_clear(void); // empties the window, title in the border included
+extern uint8_t dialogue_top; // the row of the window's upper border
+extern uint8_t dialogue_unread; // lines since the last button; 0 = don't wait
+void dialogue_draw_lines(void); // after changing dialogue_lines
+void dialogue_put(uint8_t character);
+void dialogue_new_line(void);
+void dialogue_wait(void); // for A or B
 
 #endif

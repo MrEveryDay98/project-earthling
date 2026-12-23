@@ -28,8 +28,11 @@ def width(atoms):
     return total
 
 
-def _paragraphs(tokens):
-    """Yields (waits_for_button, lines). A bullet, wait or blank line starts one."""
+def paragraphs(tokens, margin=False):
+    """Yields (waits_for_button, lines). A bullet, wait or blank line starts one.
+
+    The first column only ever holds the bullet or a space: it goes unless margin.
+    """
     lines, line = [], []
     for token in tokens:
         if token[0] in (text.LINE, text.END, text.STOP):
@@ -47,8 +50,7 @@ def _paragraphs(tokens):
         if paragraph and (pause or bullet or not line or not paragraph[-1]):
             yield wait, paragraph
             paragraph, wait = [], False
-        # The first column only ever holds the bullet or a space.
-        if line and isinstance(line[0], str) and line[0][0] in (BULLET, " "):
+        if not margin and line and isinstance(line[0], str) and line[0][0] in (BULLET, " "):
             line = [line[0][1:]] + line[1:] if len(line[0]) > 1 else line[1:]
         wait |= pause
         paragraph.append(line)
@@ -56,9 +58,9 @@ def _paragraphs(tokens):
         yield wait, paragraph
 
 
-def _words(lines):
+def words(lines):
     """Splits lines into words, each a list of text and inserts."""
-    words, word = [], []
+    out, word = [], []
     for line in lines:
         for atom in line:
             if not isinstance(atom, str):
@@ -66,16 +68,16 @@ def _words(lines):
                 continue
             for i, piece in enumerate(atom.split(" ")):
                 if i and word:
-                    words.append(word)
+                    out.append(word)
                     word = []
                 if piece:
                     word.append(piece)
         # A word hyphenated at the line's end continues on the next line.
         if word and not (isinstance(word[-1], str) and len(word[-1]) > 1
                          and word[-1][-1] == "-" and word[-1][-2] != "-"):
-            words.append(word)
+            out.append(word)
             word = []
-    return words + [word] if word else words
+    return out + [word] if word else out
 
 
 def _wrap(lines):
@@ -83,7 +85,7 @@ def _wrap(lines):
     if all(width(line) <= WIDTH for line in lines):
         return lines
     out = [[]]
-    for word in _words(lines):
+    for word in words(lines):
         while width(word) > WIDTH:  # only a hyphenated or unbroken run
             word, rest = _split(word)
             if out[-1]:
@@ -114,7 +116,7 @@ def _split(word):
 def layout(tokens):
     """[(waits_for_button, line)] with every line at most WIDTH wide."""
     out = []
-    for wait, lines in _paragraphs(tokens):
+    for wait, lines in paragraphs(tokens):
         for i, line in enumerate(_wrap(lines)):
             out.append((wait and i == 0, line))
     return out
