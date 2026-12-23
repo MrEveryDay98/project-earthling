@@ -36,7 +36,7 @@ def assets(rom):
         if doors:
             yield pack.DOORS, index, encode_doors(doors)
     yield pack.PLAYER, 0, world.player()
-    yield pack.START, 0, struct.pack("<2H", *world.start())
+    yield pack.START, 0, struct.pack("<2H8B", *world.start(), *world.first_levels())
     lists, chunks = actors.pack_actors(world, pack.BANK)
     for number, records in lists.items():
         yield pack.ACTORS, number, records

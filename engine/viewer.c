@@ -1,3 +1,4 @@
+#pragma bank 2
 // Debug screen: browses every converted CHR page.
 // LEFT/RIGHT: page. A: cycle the current area's four palettes and greyscale.
 #include <gb/cgb.h>
@@ -5,6 +6,8 @@
 
 #include "pack.h"
 #include "screens.h"
+
+#define CHR_PAGES 64
 
 static void draw_page(uint8_t page) {
     char label[] = "CHR PAGE 000";
@@ -23,9 +26,8 @@ static void draw_palette(uint8_t palette) {
     VBK_REG = VBK_TILES;
 }
 
-void viewer_run(void) {
+void viewer_run(void) BANKED {
     uint8_t page = 0, palette = TEXT_PALETTE, x, y, keys, previous = J_SELECT;
-    asset_t probe;
 
     DISPLAY_OFF;
     HIDE_SPRITES;
@@ -46,7 +48,7 @@ void viewer_run(void) {
         x = keys & ~previous;
         previous = keys;
         if (x & J_SELECT) return;
-        if ((x & J_RIGHT) && pack_find(ASSET_CHR, page + 1, &probe)) draw_page(++page);
+        if ((x & J_RIGHT) && page + 1 != CHR_PAGES) draw_page(++page);
         if ((x & J_LEFT) && page) draw_page(--page);
         if (x & J_A) {
             if (palette == TEXT_PALETTE) palette = 0;

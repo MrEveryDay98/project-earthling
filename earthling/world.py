@@ -19,6 +19,7 @@ COLLISION = 0x28000
 AREAS = 0x29000
 SPRITES = 0x2A000
 NEW_GAME_STATE = 0x31E00  # 64 bytes copied to RAM when a new game starts
+GROWTH = 0x1DC0  # 8 bytes per character; the first sets the pace of levelling
 SPRITE_PALETTES = 0x3CF9C
 SPRITE_CHR = 0x60 * 0x400
 
@@ -100,6 +101,11 @@ class World:
     def start(self):
         # The saved position is the camera; the player stands at its centre.
         return ((u16(self.state, 4) >> 6) + 8, (u16(self.state, 6) >> 6) + 7)
+
+    def first_levels(self):
+        """Experience to reach level 2, for characters 0-7."""
+        # The game computes (level + 1)^2 * (level + 2) * growth / 256.
+        return [2 * 2 * 3 * self.prg[GROWTH + i * 8] >> 8 for i in range(8)]
 
     def player(self):
         """4 sprite palettes, 8 frames (up, right, down, left; 2 each) of four

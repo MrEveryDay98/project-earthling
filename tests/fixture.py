@@ -12,6 +12,14 @@ GHOST_FLAG = 9
 GIFT = (100, 201)
 GIFT_ITEM, GIFT_FLAG = 3, 0x105
 ITEM_NAME = "Rope"
+SHOP = (109, 193)  # outside the fence
+SHOP_ITEM, SHOP_NAME, SHOP_PRICE = 4, "Kite", 90
+# Hands out 200, sells one of two items, saves, then states the price.
+SHOP_SCRIPT = bytes((
+    0x0A, 31, 0x1D, 200, 0, 0x28, 28,                # record offsets 6-12
+    0x22, GIFT_ITEM, SHOP_ITEM, 0, 0, 28, 0x29, 28,  # 13-20
+    0x2D, 28, 0x56, 0x08, 7, 0, 0x00,                # 21-27
+    0x08, 8, 0, 0x00))                               # 28-31
 TRIGGER = (101, 204)  # invisible, inside a wall; speaks when walked into
 # Talking to the statue: a question; yes reveals the ghost and states a number.
 STATUE_SCRIPT = bytes((
@@ -121,15 +129,18 @@ def build():
             struct.pack_into("<H", prg, at + i * 2, 0x8000 + count * 2)
     at = 0x10 * 0x2000  # ...except number 7, with one door and one non-door
     struct.pack_into("<H", prg, at + 14, 0x8100)
-    struct.pack_into("<7H", prg, at + 0x100, 0x8110, 0x8140, 0x8180, 0x81C0, 0x8200,
-                     0x8240, 0)
+    struct.pack_into("<8H", prg, at + 0x100, 0x8110, 0x8140, 0x8180, 0x81C0, 0x8200,
+                     0x8240, 0x8280, 0)
     x, y, to_x, to_y = DOOR
     struct.pack_into("<4H", prg, at + 0x110, x << 6 | 1, y << 6 | 2, to_x << 6, to_y << 6 | 4)
     gift = bytes((GIFT_ITEM | GIFT_FLAG >> 8 << 7, GIFT_FLAG & 255))
-    for i, (kind, (x, y), rest) in enumerate((
+    for i, thing in enumerate((
             (0x10, STATUE, STATUE_SCRIPT), (0x12, WANDERER, bytes(1)),
             (0x14, GHOST, bytes((objects.HIDE_IF_CLEAR, GHOST_FLAG, 0))),
-            (objects.GIFT, GIFT, gift))):
+            (objects.GIFT, GIFT, gift), None, (0x10, SHOP, SHOP_SCRIPT))):
+        if not thing:
+            continue  # the trigger's place, below
+        kind, (x, y), rest = thing
         picture = 0x8040 if kind == objects.GIFT else 0x8000
         record = struct.pack("<3H", x << 6 | kind, y << 6 | 4, picture) + rest
         prg[at + 0x140 + i * 64:at + 0x140 + i * 64 + len(record)] = record
@@ -143,9 +154,11 @@ def build():
     prg[objects.TYPE_ATTRIBUTES + 0x1B * 4 + 3] = 0x44  # talks, script at offset 4
     for i in range(items.COUNT):
         struct.pack_into("<H", prg, items.ITEMS + i * 8, 0x8000)
-    struct.pack_into("<HBxHH", prg, items.ITEMS + GIFT_ITEM * 8, 0x8001, 0x3F, 0, 120)
-    name = bytes(map(text.tile, ITEM_NAME))
-    prg[1:2 + len(name)] = name + b"\0"
+    at = 1
+    for item, name, price in ((GIFT_ITEM, ITEM_NAME, 120), (SHOP_ITEM, SHOP_NAME, SHOP_PRICE)):
+        struct.pack_into("<HBxHH", prg, items.ITEMS + item * 8, 0x8000 + at, 0x3F, 0, price)
+        prg[at:at + len(name)] = bytes(map(text.tile, name))
+        at += len(name) + 1
     for facing in range(8):
         prg[objects.FACING_FRAMES + facing * 8] = facing // 2 * 8
     prg[objects.LIST_CHR + 7] = LIST_CHR

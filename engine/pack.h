@@ -6,6 +6,11 @@
 #define PACK_BANK 4
 #define PACK_VERSION 1
 
+// First and last lines of functions that map banks but may be called from
+// banked code.
+#define KEEP_BANK uint8_t kept_bank = _current_bank
+#define RESTORE_BANK SWITCH_ROM(kept_bank)
+
 enum {
     ASSET_CHR = 1,
     ASSET_REGION,
@@ -22,6 +27,17 @@ enum {
     ASSET_ITEMS
 };
 
+// Length of ASSET_START: x, y, then experience to level 2 for characters 0-7
+#define START_SIZE 12
+#define START_EXPERIENCE 4
+
+typedef struct {
+    uint8_t name[12]; // zero-terminated characters
+    uint8_t flags;
+    uint8_t unused;
+    uint16_t price;
+} item_t;
+
 typedef struct {
     uint8_t type;
     uint8_t id;
@@ -31,11 +47,14 @@ typedef struct {
 } asset_t;
 
 uint8_t pack_valid(void);
+// These leave the mapped bank alone, so banked code may call them.
 // Copies the matching entry to *out. Returns 0 if there is none.
 uint8_t pack_find(uint8_t type, uint8_t id, asset_t *out);
+void pack_read(uint8_t type, uint8_t id, uint16_t offset, void *to, uint8_t length);
+uint8_t pack_byte(const asset_t *asset, uint16_t offset);
 // Maps the asset's bank so asset->data can be read directly.
 void pack_map(const asset_t *asset);
-void pack_load_chr(uint8_t id); // 256 tiles into VRAM bank 1
+void pack_load_chr(uint8_t id); // 256 tiles into VRAM bank 1; safe in banked code
 // Copies one 64-tile NES CHR bank to VRAM bank 1 at address (page << 8). With the
 // display on, call it right after vsync(): the DMA fits inside vertical blank.
 void pack_load_chr_bank(uint8_t bank, uint8_t page);

@@ -91,9 +91,13 @@ class Machine:
         path.write_bytes(pack.link(engine, pack.build(
             (*a[:2], struct.pack("<2H", *start)) if start and a[0] == pack.START else a
             for a in convert.assets(rom) if actors or a[0] != pack.ACTORS)))
-        self.gb = PyBoy(str(path), window="null", cgb=True, sound_emulated=False)
-        self.gb.set_emulation_speed(0)
+        self.path = str(path)
         self.model = Model(rom)
+        self.switch_on()
+
+    def switch_on(self):
+        self.gb = PyBoy(self.path, window="null", cgb=True, sound_emulated=False)
+        self.gb.set_emulation_speed(0)
         self.gb.tick(150, False)
 
     def press(self, key):
@@ -212,6 +216,36 @@ class EngineTest(unittest.TestCase):
         self.assertIsNone(self.answer(gb, "a"))
         self.assertIn(ghost, self.sprites(gb))
 
+    def test_shop_and_saving(self):
+        x, y = fixture.SHOP
+        machine = self.start(fixture.build(), actors=True, start=(x, y + 1))
+        gb = machine.gb
+        cursor = text.char(0xFF)
+        self.answer(gb, "up")
+        self.assertEqual(self.answer(gb, "a"), [
+            cursor + "Rope" + " " * 10 + "120", " Kite" + " " * 11 + "90", "", ""])
+        self.assertEqual(self.border(gb), "$200")
+        self.assertEqual(self.answer(gb, "down", "a"), ["I count 90.", "", "", ""])
+        self.assertIsNone(self.answer(gb, "a"))
+
+        gb.stop(save=True)  # writes the cartridge's memory to a file
+        machine.switch_on()
+        gb = machine.gb
+        self.assertFalse(gb.memory[0xFF40] & 2)  # a menu, not the world
+        self.answer(gb, "a")
+        self.assertEqual(gb.memory[0xFF43], (x * 16 - 80) & 255)
+        self.assertEqual(gb.memory[0xFF42], ((y + 1) * 16 - 72) & 255)
+        self.answer(gb, "a")
+        self.assertEqual(self.border(gb), "$310")  # 200 - 90 + 200
+        self.assertEqual(self.answer(gb, "b")[0], "Oh well.")
+
+        gb.stop(save=True)
+        machine.switch_on()
+        self.answer(machine.gb, "down", "a")  # new game
+        self.assertEqual(machine.gb.memory[0xFF42], ((y + 1) * 16 - 72) & 255)
+        self.answer(machine.gb, "up", "a")
+        self.assertEqual(self.border(machine.gb), "$200")
+
     def test_trigger_inside_a_wall(self):
         x, y = fixture.TRIGGER
         gb = self.start(fixture.build(), actors=True, start=(x, y - 1)).gb
@@ -228,6 +262,11 @@ class EngineTest(unittest.TestCase):
         self.assertEqual({r[0] for r in rows[1:5]}, {0xDE})  # border intact
         self.assertEqual({r[19] for r in rows[1:5]}, {0xDF})
         return ["".join(map(text.char, r[1:19])).rstrip() for r in rows[1:5]]
+
+    def border(self, gb):
+        """Text in the window's top border, where the cash goes."""
+        row = map(text.char, gb.memory[0, 0x9C01:0x9C13])
+        return "".join(c for c in row if c < "\x7f")
 
     def test_dialogue(self):
         machine = self.start(fixture.build())

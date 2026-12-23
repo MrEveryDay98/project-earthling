@@ -8,6 +8,7 @@ import struct
 
 BANK = 0x4000
 PACK_BANK = 4
+CODE_BANK = 2  # besides bank 0; "#pragma bank" in the engine
 VERSION = 1
 MAX_ENTRIES = 255
 
@@ -47,9 +48,10 @@ def link(engine, pack):
     """Append a pack to the engine image and repair the cartridge header."""
     if len(engine) != PACK_BANK * BANK:
         raise ValueError(f"engine must be exactly {PACK_BANK} banks")
-    # Bank 0 code switches the 0x4000 window freely, so nothing may live there.
-    if len(set(engine[BANK:])) != 1:
-        raise ValueError("engine code overflowed bank 0")
+    # Code lives in banks 0 and 2. Either one overflowing shows up in the next.
+    for bank, neighbour in ((0, 1), (CODE_BANK, CODE_BANK + 1)):
+        if len(set(engine[neighbour * BANK:(neighbour + 1) * BANK])) != 1:
+            raise ValueError(f"engine code overflowed bank {bank}")
     rom = bytearray(engine + pack)
     size, code = 0x8000, 0
     while size < len(rom):

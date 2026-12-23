@@ -57,10 +57,12 @@ actor_t *actor_get(uint8_t number);
 void actors_redraw(void);
 // In world.c: moves the player to another place.
 void world_warp(uint16_t x, uint16_t y, uint8_t direction);
+// In world.c: copies the player's position to the state, for saving.
+void world_store(void);
 
 // In world.c: whether the map blocks a step from this position.
 uint8_t world_blocked(uint8_t direction, uint16_t from_x, uint16_t from_y);
-// Whether a position belongs to the object list now loaded.
+// Whether a position is in the area on screen and has the object list now loaded.
 uint8_t world_in_list(uint16_t x, uint16_t y);
 
 #endif

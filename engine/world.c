@@ -12,6 +12,7 @@
 #include "pack.h"
 #include "screens.h"
 #include "script.h"
+#include "state.h"
 
 #define WORLD_SIZE 1024 // metatiles per side
 #define REGIONS 8
@@ -209,7 +210,7 @@ uint8_t world_in_list(uint16_t x, uint16_t y) {
     sector_t sector;
     if (!in_world(x, y)) return 0;
     read_sector(x, y, &sector);
-    return sector.objects == current.objects;
+    return sector.objects == current.objects && sector.area == current.area;
 }
 
 static uint8_t take_door(uint16_t x, uint16_t y) {
@@ -260,10 +261,18 @@ void actors_redraw(void) {
 }
 
 void world_warp(uint16_t x, uint16_t y, uint8_t direction) {
+    KEEP_BANK;
     player_x = x;
     player_y = y;
     facing = direction;
     show();
+    RESTORE_BANK;
+}
+
+void world_store(void) {
+    state.x = player_x;
+    state.y = player_y;
+    state.facing = facing;
 }
 
 // The source game has separate commands for talking and checking. Here one
@@ -290,7 +299,6 @@ static void talk(void) {
 }
 
 void world_init(void) {
-    asset_t start;
     uint8_t i;
     for (i = 0; i != REGIONS; i++)
         if (!pack_find(ASSET_REGION, i, &regions[i])) regions[i].data = 0;
@@ -300,12 +308,9 @@ void world_init(void) {
         memcpy(frames, player.data + PLAYER_FRAMES, sizeof(frames));
         set_sprite_data(0, 128, player.data + PLAYER_TILES);
     }
-    if (pack_find(ASSET_START, 0, &start)) {
-        pack_map(&start);
-        player_x = ((const uint16_t *)start.data)[0];
-        player_y = ((const uint16_t *)start.data)[1];
-    }
-    facing = DOWN;
+    player_x = state.x;
+    player_y = state.y;
+    facing = state.facing;
 }
 
 void world_run(void) {

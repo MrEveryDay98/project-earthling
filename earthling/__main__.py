@@ -28,7 +28,7 @@ def compile_engine(lcc, out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / "engine.gb"
     subprocess.run(
-        [lcc, "-msm83:gb", "-Wa-l", "-Wm-yC", "-Wm-yt0x19",
+        [lcc, "-msm83:gb", "-Wa-l", "-Wm-yC", "-Wm-yt0x1B", "-Wm-ya1",
          f"-Wm-yo{pack.PACK_BANK}", "-Wm-ynEARTHLING", "-o", str(target),
          *map(str, sorted(ENGINE.glob("*.c")))], check=True)
     return target.read_bytes()

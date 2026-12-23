@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "pack.h"
-#include "script.h"
+#include "state.h"
 
 #define MAX_ACTORS 40
 #define MAX_CHUNKS 4
@@ -167,6 +167,7 @@ static void draw_side(uint16_t left, uint16_t top, uint16_t camera_y, uint8_t fr
 }
 
 void actors_draw(uint16_t camera_x, uint16_t camera_y, const uint8_t *player) {
+    KEEP_BANK;
     // 16 pixels beyond the screen's top left, so that partly visible actors count.
     uint16_t left = camera_x - DEVICE_SCREEN_PX_WIDTH / 2 - 16;
     uint16_t top = camera_y - DEVICE_SCREEN_PX_HEIGHT / 2 - 16;
@@ -177,6 +178,7 @@ void actors_draw(uint16_t camera_x, uint16_t camera_y, const uint8_t *player) {
     put(DEVICE_SCREEN_PX_WIDTH / 2, DEVICE_SCREEN_PX_HEIGHT / 2 + 8, player, 4);
     draw_side(left, top, camera_y, 0);
     for (i = used; i != 40; i++) shadow_OAM[i].y = 0;
+    RESTORE_BANK;
 }
 
 void actors_hide_below(uint8_t line) {

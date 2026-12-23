@@ -2,7 +2,8 @@
 #include <gb/cgb.h>
 #include <string.h>
 
-// All engine code lives in bank 0, so any bank may be mapped at any time.
+// Code in bank 0 may map any bank at any time. Banked code cannot, and only calls
+// functions that put back the bank they found (KEEP_BANK, RESTORE_BANK).
 
 typedef struct {
     char magic[4];
@@ -19,6 +20,7 @@ uint8_t pack_valid(void) {
 }
 
 uint8_t pack_find(uint8_t type, uint8_t id, asset_t *out) {
+    KEEP_BANK;
     const asset_t *entry;
     uint8_t left;
     SWITCH_ROM(PACK_BANK);
@@ -26,24 +28,49 @@ uint8_t pack_find(uint8_t type, uint8_t id, asset_t *out) {
     for (left = HEADER->count; left; left--, entry++) {
         if (entry->type == type && entry->id == id) {
             memcpy(out, entry, sizeof(asset_t));
-            return 1;
+            break;
         }
     }
-    return 0;
+    RESTORE_BANK;
+    return left != 0;
 }
 
 void pack_map(const asset_t *asset) {
     SWITCH_ROM_MBC5(asset->bank);
 }
 
+void pack_read(uint8_t type, uint8_t id, uint16_t offset, void *to, uint8_t length) {
+    KEEP_BANK;
+    asset_t asset;
+    if (pack_find(type, id, &asset)) {
+        pack_map(&asset);
+        memcpy(to, asset.data + offset, length);
+    }
+    RESTORE_BANK;
+}
+
+uint8_t pack_byte(const asset_t *asset, uint16_t offset) {
+    KEEP_BANK;
+    uint8_t value;
+    pack_map(asset);
+    value = asset->data[offset];
+    RESTORE_BANK;
+    return value;
+}
+
 void pack_load_chr(uint8_t id) {
+    KEEP_BANK;
     asset_t chr;
-    if (!pack_find(ASSET_CHR, id, &chr)) return;
+    if (!pack_find(ASSET_CHR, id, &chr)) {
+        RESTORE_BANK;
+        return;
+    }
     pack_map(&chr);
     VBK_REG = VBK_BANK_1;
     set_bkg_data(0, 128, chr.data);
     set_bkg_data(128, 128, chr.data + 0x800);
     VBK_REG = VBK_BANK_0;
+    RESTORE_BANK;
 }
 
 void pack_load_chr_bank(uint8_t bank, uint8_t page) {
