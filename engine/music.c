@@ -4,6 +4,7 @@
 #include <gb/hardware.h>
 
 #include "pack.h"
+#include "state.h"
 
 // The music runs from the timer, which goes on while the display is off: 8192 /
 // 136 = 60.2 Hz. (The source game ran at 60.1.) While the display is on, vertical
@@ -23,6 +24,7 @@
 #define NEXT 0xC2
 #define GOTO 0xC3
 #define END 0xC4
+#define UNLESS 0xC5
 #define KEEP 0x80
 #define SILENT 0x08 // NRx2: volume 0 without switching the channel's DAC off
 #define TRIGGER 0x80
@@ -107,6 +109,7 @@ static void silence(void) {
 //         else if (op == LOOP) passes = *next++, loop = next;
 //         else if (op == NEXT) { if (--passes) next = loop; }
 //         else if (op == GOTO) next = *next;
+//         else if (op == UNLESS) { if (melodies & *next++) next += 2; else next = *next; }
 //         else if (op == END) { playing = 0; return REST; }
 //         else {
 //             length = lengths[op & 63].frames;
@@ -138,7 +141,8 @@ static uint8_t advance(channel_t *c) __naked {
         jr   z, 4$
         dec  a
         jr   nz, 8$
-        ld   h, b           ; GOTO
+   10$: ; GOTO
+        ld   h, b
         ld   l, c
     9$:
         ld   a, (hl+)
@@ -178,6 +182,15 @@ static uint8_t advance(channel_t *c) __naked {
         ld   hl, #6
         add  hl, de
         jr   9$
+   11$: ; UNLESS
+        ld   hl, #_state + MELODY_FLAGS
+        ld   a, (bc)
+        inc  bc
+        and  a, (hl)
+        jr   z, 10$
+        inc  bc
+        inc  bc
+        jr   1$
     5$: ; LENGTH
         push bc
         add  a, a
@@ -220,6 +233,8 @@ static uint8_t advance(channel_t *c) __naked {
         ld   a, c
         ret
     8$: ; END
+        dec  a
+        jr   nz, 11$
         xor  a, a
         ld   (_playing), a
         ld   a, #REST

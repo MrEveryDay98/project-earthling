@@ -35,6 +35,8 @@ typedef struct {
     uint8_t name[NAME_LENGTH + 1]; // zero-terminated characters
 } character_t;
 
+#define MELODY_FLAGS 30 // the event flag byte that holds the eight melodies
+
 typedef struct {
     uint8_t event_flags[32], gift_flags[64], counters[32];
     uint8_t party[PARTY]; // character numbers from the front, 0 = nobody

@@ -183,6 +183,7 @@ SONGS = {
         bytes((0xC2, 0xB1, 0x43, 0x03, 0xFF, 0))),
     DOOR_SONG: (None, bytes((0x9F, 0x20, 0x57, 0xB3, A4, 0)), None, None),
 }
+MELODY_NOTE, MISSING_NOTE = 60, 100  # song 1: melody n is one note, n semitones higher
 ENVELOPE = (8, 6, 5, 4)  # then the instrument's level
 BEND = (0, 1, 1, 2, 1, 0, -1, -1, -2, -1)
 
@@ -245,6 +246,19 @@ def put_music(prg):
             at += 6 + len(pattern)
         put(0x90DC + song - 1, bytes((index * 10,)))
         put(0x910E + index * 10, header)
+
+    # Song 1 is for the triangle. Its list is made from these two in RAM.
+    put(0x90DC, bytes((index * 10 + 10,)))
+    put(0x910E + index * 10 + 10, struct.pack("<2x4H", 0xFFFF, 0xFFFF, 0x076C, 0xFFFF))
+    melodies = [bytes((0xB0, MELODY_NOTE + n * 2, 0)) for n in range(8)]
+    parts = [bytes((0x9F, 0x80, 0, 0)), bytes((0xB1, MISSING_NOTE, 0x02, 0)), *melodies]
+    addresses = []
+    for part in parts:
+        addresses.append(at)
+        put(at, part)
+        at += len(part)
+    put(0x80E6, struct.pack("<10H", addresses[0], *addresses[1:2] * 8, 0))
+    put(0x8238, struct.pack("<8H", *addresses[2:]))
 
 
 def character(bag=(), sprites=4, frames=0x8000, psi=0x80):

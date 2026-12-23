@@ -7,7 +7,9 @@ from .pack import BANK
 BASE = 0x4000  # a chunk fills its bank, so its pointers can be absolute
 TICK = 1 / 60  # seconds; the engine's timer runs at 60.2 Hz
 
-LENGTH, INSTRUMENT, LOOP, NEXT, GOTO, END = 0x80, 0xC0, 0xC1, 0xC2, 0xC3, 0xC4
+LENGTH = 0x80
+INSTRUMENT, LOOP, NEXT, GOTO, END, UNLESS = range(0xC0, 0xC6)
+MELODIES = 8
 REST = 0x7F
 KEEP = 0x80  # ends a bend's values; the next byte is how far to go back
 HOLD = 0xFF  # a gate longer than any note
@@ -194,7 +196,7 @@ class _Chunk:
         return self.bend_tables[kind]
 
     def stream(self, song, channel, events):
-        out, places, target = bytearray(), [], None
+        out, places, targets = bytearray(), [], []
         for event in events:
             places.append(len(out))
             kind, *values = event
@@ -219,13 +221,15 @@ class _Chunk:
             elif kind == "loop":
                 out += bytes((LOOP, values[0] & 0xFF))
             elif kind == "goto":
-                target = len(out) + 1, places[values[0]]
+                targets.append((len(out) + 1, values[0]))
                 out += bytes((GOTO, 0, 0))
+            elif kind == "unless":
+                targets.append((len(out) + 2, values[1]))
+                out += bytes((UNLESS, values[0], 0, 0))
             elif kind in ("next", "end"):
                 out.append(NEXT if kind == "next" else END)
-        if target:
-            at, place = target
-            out[at:at + 2] = struct.pack("<H", BASE + len(self.data) + place)
+        for at, event in targets:
+            out[at:at + 2] = struct.pack("<H", BASE + len(self.data) + places[event])
         self.data += out
         return BASE + len(self.data) - len(out)
 
@@ -241,9 +245,30 @@ def _bends(song, channels):
                 yield effect & 0xE0, event[1]
 
 
+def _melodies(music):
+    """Song 1 plays the melodies learned so far. The others are left out for something
+    short, which follows the end here."""
+    none, learned = music.song(1, 0), music.song(1)
+    channel = next(i for i, events in enumerate(none) if events)
+    start, *short, end = none[channel]
+    size = len(short) // MELODIES
+    events, places, at = [start], [], 1
+    for i in range(MELODIES):
+        length = len(music.song(1, 1 << i)[channel]) - len(none[channel]) + size
+        events += ["unless", *learned[channel][at:at + length]]
+        places.append(len(events))
+        at += length
+    events.append(end)
+    skips = [i for i, event in enumerate(events) if event == "unless"]
+    for i, (skip, place) in enumerate(zip(skips, places)):
+        events[skip] = "unless", 1 << i, len(events)
+        events += [*short[i * size:][:size], ("goto", place)]
+    return [events if i == channel else None for i in range(4)]
+
+
 def pack_songs(music):
     """Returns chunks of exactly one bank each, with the songs in order."""
-    songs = [music.song(n) for n in range(1, music.count + 1)]
+    songs = [_melodies(music)] + [music.song(n) for n in range(2, music.count + 1)]
     chunks, first = [], 0
     while first < len(songs):
         best = None

@@ -68,7 +68,10 @@ to follow the timing of all four channels.
 
 Song 1's list is in RAM, at `$076C`. The driver copies its 10 words from `$80E6`,
 then, for each bit set in `$761E` from bit 0 up, replaces the word at
-`$076E + 2n` with the one at `$8238 + 2n`.
+`$076E + 2n` with the one at `$8238 + 2n`. Bit n is event flag 247 - n. The
+defaults, for melodies not learned yet, are a high note of one frame and a pause of 72.
+The ocarina plays this song, and so does a scene that needs all eight. When the party
+sings in the last battle it is song 0x19, which is always the same.
 
 ## Patterns
 
@@ -317,9 +320,10 @@ is a list of frames, NR42 (0: no restart) and NR43, ending with 0 frames.
 | `C2` | end of the section |
 | `C3 pp pp` | continue at an address |
 | `C4` | end of the song, for all channels |
+| `C5 m pp pp` | continue at an address unless a melody of mask `m` is learned |
 
-Song 1 is converted with all eight melodies learned. Song 6's replacement by song 7
-is left to the caller.
+Song 1 has every melody after a `C5`, and what stands for the missing ones after its end.
+Song 6's replacement by song 7 is left to the caller.
 
 ## How this was checked
 

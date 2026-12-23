@@ -239,6 +239,30 @@ class SongsTest(unittest.TestCase):
             self.assertAlmostEqual(value, -1.17 * offset, delta=1)
         self.assertEqual(self.data[at + 10:at + 12], bytes((songs.KEEP, 11)))
 
+    def test_melodies(self):
+        def play(at, melodies):
+            while (op := self.data[at]) != songs.END:
+                at += 1
+                if op == songs.INSTRUMENT:
+                    at += 2
+                elif op == songs.GOTO:
+                    at = self.word(at)
+                elif op == songs.UNLESS:
+                    at = at + 3 if self.data[at] & melodies else self.word(at + 1)
+                elif op >= songs.LENGTH:
+                    length = self.length(op)[0]
+                else:
+                    yield op, length
+
+        at = self.streams(1)[2]
+        for melodies in (0, 0x05, 0x80, 0xFF):
+            wanted = []
+            for n in range(8):
+                note = fixture.MELODY_NOTE // 2 + n
+                wanted += [(note, 4)] if melodies >> n & 1 else [
+                    (fixture.MISSING_NOTE // 2, 8), (songs.REST, 8)]
+            self.assertEqual(list(play(at, melodies)), wanted)
+
     def test_unused_channels_rest(self):
         at = self.streams(1)[0]
         self.assertEqual(self.data[at + 1:at + 3], bytes((songs.REST, songs.GOTO)))

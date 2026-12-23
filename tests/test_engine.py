@@ -1460,6 +1460,21 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(gb.memory[0xFF17] >> 4, 0)  # the song has ended
         machine.check(self)
 
+    def test_learned_melodies(self):
+        rom = fixture.build()
+        prg, statue = bytearray(rom.prg), 0x20140
+        script = bytes((0x0A, 12, 0x10, 0xF7, 0x10, 0xF5, 0x5A, 1, 0))  # 1 and 3, then song 1
+        prg[statue + 6:statue + 6 + len(script)] = script
+        gb = self.start(dataclasses.replace(rom, prg=bytes(prg)), actors=True, sound=True).gb
+        self.answer(gb, "left")
+        gb.button("a", 4)
+        on = ""
+        for _ in range(140):
+            gb.tick(1, False)
+            on += "-#"[gb.memory[0xFF1C] >> 5 & 3 > 0]
+        missing = "#" * 8 + "-" * 8
+        self.assertIn("-" + ("####" + missing) * 2 + missing * 4 + "-" * 8, on)
+
     def heard(self, gb, frames=60, key=None):
         """The effects of the next frames: numbers on pulse 1 and on noise, in turn.
 

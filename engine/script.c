@@ -20,7 +20,6 @@
 
 #define MAX_CALLS 4
 #define MELODIES 0x24 // the first of eight songs
-#define MELODY_FLAGS 30 // the flag byte that holds the eight melodies
 
 #define EVENT_TRIGGER 0x40
 
