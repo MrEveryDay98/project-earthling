@@ -2,6 +2,7 @@
 
 Set EARTHLING_ROM to your own dump to walk the real world as well.
 """
+import io
 import os
 import random
 import struct
@@ -10,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from earthling import __main__ as cli
-from earthling import convert, gfx, ines, pack, text, world
+from earthling import convert, gfx, ines, music, pack, songs, text, world
 from tests import fixture
 
 try:
@@ -321,13 +322,36 @@ class EngineTest(unittest.TestCase):
     def test_music(self):
         machine = self.start(fixture.build(), sound=True)
         gb = machine.gb
-        frames = []  # NR12, NR32, NR42 and NR43 after each frame
+        frames = []  # NR12, NR32, NR42, NR43 and wave RAM after each frame
+
+        def wave_ram():
+            # Readable only while the channel is off, so look at a copy.
+            state = io.BytesIO()
+            gb.save_state(state)
+            gb.memory[0xFF1A] = 0
+            wave = bytes(gb.memory[0xFF30:0xFF40])
+            state.seek(0)
+            gb.load_state(state)
+            return wave
 
         def listen(count):
             del frames[:]
             for _ in range(count):
                 gb.tick(1, False)
-                frames.append([gb.memory[a] for a in (0xFF12, 0xFF1C, 0xFF21, 0xFF22)])
+                frames.append([gb.memory[a] for a in (0xFF12, 0xFF1C, 0xFF21, 0xFF22)]
+                              + [wave_ram()])
+
+        def drum_blocks(period):
+            """What wave RAM holds in turn while the sample plays with a bass note."""
+            sample = struct.unpack("320b", songs.convert_sample(
+                music.Music(fixture.build()).sample(1)))
+            triangle, clip = songs.tables()[:256], songs.tables()[256:]
+            phase, out = 0x7800, []
+            for value in sample:
+                phase = phase + songs.bass_step(period) & 0xFFFF
+                out.append(clip[value + triangle[phase >> 8] & 255])
+            return [bytes(a << 4 | b for a, b in zip(out[i:i + 32:2], out[i + 1:i + 32:2]))
+                    for i in range(0, len(out), 32)]
 
         def check_first_song():
             pulse = [f[0] >> 4 for f in frames]
@@ -339,10 +363,18 @@ class EngineTest(unittest.TestCase):
             on = [f[1] >> 5 & 3 for f in frames][start:start + 32]
             self.assertEqual(on, [1] * 15 + [0] + [1] * 8 + [0] * 8)
             # Drums: a sample and a plain hit, twice.
-            drums = [tuple(f[2:]) for f in frames][start:start + 32]
-            kick = [(0xF8, 0x6F), (0xA8, 0x57)]
-            self.assertEqual(drums[:2] + drums[16:18], kick * 2)
-            self.assertEqual(drums[8:16], [(0xC8, 0x17)] * 8)
+            self.assertEqual([f[2:4] for f in frames][start + 8:start + 16], [[0xC8, 0x17]] * 8)
+            for at, period in ((start, 253), (start + 16, 126)):  # the bass: A3, A4
+                waves = [f[4] for f in frames[at:at + 8]]
+                blocks = drum_blocks(period)
+                order = [blocks.index(w) for w in waves[:2]]
+                self.assertIn(order[1] - order[0], (4, 5))
+                self.assertEqual(set(waves[3:]), {waves[3]})  # only the bass again
+                plain = songs.tables()[:256]
+                steps = [n for byte in waves[3] for n in (byte >> 4, byte & 15)]
+                turn = next(i for i in range(32) if steps[i] == steps[i - 1] == 15)
+                self.assertEqual(steps[turn:] + steps[:turn],
+                                 [songs.tables()[256 + plain[i * 8]] for i in range(32)])
 
         listen(100)
         check_first_song()

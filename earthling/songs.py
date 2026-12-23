@@ -1,6 +1,8 @@
 """Prepares songs for engine/music.c. The format is in docs/music-format.md."""
+import math
 import struct
 from functools import lru_cache
+from itertools import accumulate
 
 from .pack import BANK
 
@@ -14,7 +16,7 @@ HOLD = 0xFF  # a gate longer than any note
 SILENT = 0x08  # NRx2: volume 0. Upwards, or the DAC would switch off and click
 
 MAX_NOTES, MAX_LENGTHS, MAX_HITS = 72, 64, 32
-_HEADER = f"<{MAX_LENGTHS * 2}sBB6sH{MAX_NOTES * 2}s{MAX_HITS * 2}s"
+_HEADER = f"<{MAX_LENGTHS * 2}sBB6sH{MAX_NOTES * 2}s{MAX_HITS * 2}s{MAX_NOTES * 2}s2B"
 _NO_INSTRUMENT = struct.pack("<BBHH", 0, SILENT, 0, 0)
 _IDLE = [("length", 255), ("rest",), ("goto", 1)]  # for an unused channel
 
@@ -24,13 +26,14 @@ _NOISE_PERIODS = (4, 8, 16, 32, 64, 96, 128, 160,
 _LENGTHS = (10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14,
             12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30)
 
-# The two drum samples, imitated with noise: (NR42, NR43) for each frame. A 0
-# goes on without restarting the noise. How they were chosen is in the docs.
-_SAMPLES = {
-    1: ((0xF8, 0x6F), (0xA8, 0x57)),
-    2: ((0xF8, 0x5F), (0x00, 0x7D), (0x88, 0x64), (0x38, 0x36)),
-}
-_NOISE_FRAME = 2  # the frame that a sampled hit leaves to its noise
+_SAMPLE_CLOCK = _CPU / 72  # bits per second of the two drum samples
+RATE = 8192  # of the converted samples
+BLOCK = 32  # samples in wave RAM
+# The original is about four times as strong as channel 3 can be. This much makes
+# up for some of that, at the cost of clipping the first few swings.
+_DRIVE = 2.5
+_SCALE = 4  # steps per volume level in the values that are mixed
+TABLES = 0x4200  # one page each: the triangle, then clipping; then the samples
 
 
 def frequency(period):
@@ -67,8 +70,9 @@ def volumes(control):
 
 @lru_cache(None)
 def drum(hit):
-    """Steps of (frames, NR42, NR43) for one Music.hit(), ending in silence."""
-    control, noise, length, sample = hit
+    """Steps of (frames, NR42, NR43) for the noise of one Music.hit(), ending in
+    silence."""
+    control, noise, length, _ = hit
     levels = volumes(control)
     clock = noise_clock(noise & 15) | (noise >> 4 & 8)
     frames = [(v << 4 | SILENT, clock) for v in levels]
@@ -77,13 +81,6 @@ def drum(hit):
         if levels[-1]:
             frames += frames[-1:] * limit
         frames = frames[:limit]
-    if sample:
-        audible = [f for f in frames if f[0] != SILENT]
-        frames = list(_SAMPLES[sample])
-        frames[_NOISE_FRAME:_NOISE_FRAME + 1] = (
-            audible[_NOISE_FRAME:_NOISE_FRAME + 1]
-            or frames[_NOISE_FRAME:_NOISE_FRAME + 1])
-        frames += audible[len(frames):]
     if frames[-1][0] != SILENT:
         frames.append((SILENT, clock))
     out = []
@@ -93,6 +90,43 @@ def drum(hit):
         else:
             out.append((1, *frame))
     return out
+
+
+def bass_step(period):
+    """Part of the triangle's cycle, of 65536, that passes in one sample."""
+    return min(0xFFFF, round(65536 * 65536 / (2048 - frequency(period)) / RATE))
+
+
+def tables():
+    """The triangle in 256 steps, then what a mixed value becomes in wave RAM."""
+    levels = [15 - i if i < 16 else i - 16 for i in range(32)]
+    triangle = bytes(int((levels[i >> 3] - 7.5) * _SCALE) & 255 for i in range(256))
+    clip = bytes(min(15, max(0, 8 + ((i ^ 128) - 128) // _SCALE)) for i in range(256))
+    return triangle + clip
+
+
+def convert_sample(raw):
+    """Delta samples to signed values at RATE, in whole blocks."""
+    level, mean, last, values = 0, 0.0, 0, []
+    keep = 1 - 2 * math.pi * 40 / _SAMPLE_CLOCK  # high-pass at 40 Hz: centre it
+    for bit in range(len(raw) * 8):
+        moved = level + (2 if raw[bit >> 3] >> (bit & 7) & 1 else -2)
+        level = moved if 0 <= moved <= 127 else level
+        mean, last = keep * (mean + level - last), level
+        values.append(mean)
+    count = int(len(values) * RATE / _SAMPLE_CLOCK)
+    totals = [0, *accumulate(values)]
+
+    def total(at):
+        whole = int(at)
+        return totals[whole] + (at - whole) * (values[whole] if at > whole else 0)
+    ratio, limit = _SAMPLE_CLOCK / RATE, 127 - 30
+    out = []
+    for i in range(count):
+        value = (total((i + 1) * ratio) - total(i * ratio)) / ratio
+        value *= min(1, (count - i) / BLOCK)  # fade at the end
+        out.append(max(-limit, min(limit, round(value / 8 * _DRIVE * _SCALE))))
+    return struct.pack(f"{count}b", *out) + bytes(-count % BLOCK)
 
 
 def gate(ticks):
@@ -105,9 +139,11 @@ class _Chunk:
 
     def __init__(self, music, first, songs):
         self.music = music
-        self.data = bytearray(struct.calcsize(_HEADER))
+        samples = [convert_sample(music.sample(n)) for n in (1, 2)]
+        blocks = [len(s) // BLOCK for s in samples]
+        self.data = bytearray(TABLES - BASE) + tables() + b"".join(samples)
         self.known = {}
-        self.lengths, self.hits = [], [b"\0"]
+        self.lengths, self.hits = [], [b"\0\0"]
         self.bent = {}  # effect bits 7-5 -> notes that need them
         self.bend_tables = {}
         for number, channels in enumerate(songs, first):
@@ -125,7 +161,9 @@ class _Chunk:
             b"".join(bytes((n & 0xFF, gate(n))) for n in self.lengths),
             first, len(songs), _NO_INSTRUMENT, table,
             struct.pack(f"<{len(frequencies)}H", *frequencies),
-            b"".join(struct.pack("<H", self.put(h)) for h in self.hits))
+            b"".join(struct.pack("<H", self.put(h)) for h in self.hits),
+            struct.pack(f"<{len(frequencies)}H", *map(bass_step, music.periods)),
+            *blocks)
 
     def put(self, blob):
         if blob not in self.known:
@@ -202,9 +240,9 @@ class _Chunk:
                 out.append(LENGTH + self.number(
                     self.lengths, values[0], MAX_LENGTHS))
             elif kind == "note" and channel == 3:
-                steps = drum(self.music.hit(song, values[0]))
-                out.append(self.number(self.hits, b"".join(
-                    map(bytes, steps)) + b"\0", MAX_HITS))
+                hit = self.music.hit(song, values[0])
+                out.append(self.number(self.hits, bytes(hit[3:]) + b"".join(
+                    map(bytes, drum(hit))) + b"\0", MAX_HITS))
             elif kind == "note":
                 if (not 0 <= values[0] < len(self.music.periods)
                         or frequency(self.music.periods[values[0]]) < 0):

@@ -196,12 +196,33 @@ class SongsTest(unittest.TestCase):
         # From volume 15 to 0 in 16 / 240 s, cut off after 6 / 120 s.
         fading = songs.drum((0x00, 5, 0x38, 0))
         self.assertEqual([s[:2] for s in fading], [(1, 0xE8), (1, 0xA8), (1, 0x68), (1, 8)])
-        # A sample's imitation comes first, but leaves a frame for the noise.
-        alone = songs.drum((0x10, 5, 0, 2))
-        self.assertEqual(alone[0][1] >> 4, 15)
-        self.assertEqual(alone[-1][1], songs.SILENT)
-        both = songs.drum((0x00, 5, 0x38, 2))
-        self.assertEqual(both, alone[:2] + fading[2:3] + alone[3:])
+        # A sample leaves the noise as it is.
+        self.assertEqual(songs.drum((0x00, 5, 0x38, 2)), fading)
+
+    def test_samples(self):
+        # Up and down in turns of 124 bits: near 100 Hz, over the whole range.
+        out = songs.convert_sample(fixture.SAMPLE)
+        values = struct.unpack(f"{len(out)}b", out)
+        self.assertEqual(len(out) % songs.BLOCK, 0)
+        self.assertAlmostEqual(len(fixture.SAMPLE) * 8 * 72 / 1789773,
+                               len(out) / songs.RATE, delta=0.004)
+        self.assertEqual(max(values), 97)
+        self.assertLess(min(values), -80)
+        peaks = [i for i in range(1, len(values) - 1)
+                 if values[i - 1] <= 0 < values[i]]
+        self.assertAlmostEqual((peaks[1] - peaks[0]) / songs.RATE, 256 * 72 / 1789773,
+                               delta=0.001)
+        self.assertLess(abs(values[len(values) - 3]), 12)  # faded out
+
+    def test_mixing_tables(self):
+        table = songs.tables()
+        triangle, clip = table[:256], table[256:]
+        # Without a drum the bass comes out as the 32 steps in wave RAM.
+        self.assertEqual([clip[triangle[i * 8]] for i in range(32)],
+                         [*range(15, -1, -1), *range(16)])
+        self.assertEqual((clip[127], clip[128]), (15, 0))
+        # 440 Hz: the cycle's 65536 parts pass 440 times in 8192 samples.
+        self.assertAlmostEqual(songs.bass_step(126), 440 / 8192 * 65536, delta=15)
 
 
 class PackTest(unittest.TestCase):

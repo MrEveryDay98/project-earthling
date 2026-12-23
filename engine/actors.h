@@ -38,8 +38,8 @@ typedef struct {
 
 extern uint8_t actors_script_chunk; // the ASSET_SCRIPTS id for this list
 
-// Loads an object list and its sprite tiles, waiting for vblank if display_on.
-void actors_load(uint8_t list, uint8_t display_on);
+// Loads an object list and its sprite tiles.
+void actors_load(uint8_t list);
 // Advances every actor by one frame.
 void actors_update(uint16_t player_x, uint16_t player_y);
 // Rebuilds all hardware sprites, the player's (4 at screen centre) included.

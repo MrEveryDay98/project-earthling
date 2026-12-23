@@ -57,7 +57,8 @@ it reaches something the engine cannot do yet: battles, characters walking in
 cutscenes, party members joining and vehicles.
 
 All 52 songs are converted. The first room, doors and scripts choose the song;
-battles don't yet. The two drum samples are imitated with noise.
+battles don't yet. The two drum samples are the ROM's own, played on the bass
+channel with the bass mixed in.
 
 Not working yet: trembling objects, character names in messages, the credits,
 the command menu, battles, gaining experience and sound effects. Map pieces that

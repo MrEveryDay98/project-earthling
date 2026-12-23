@@ -9,8 +9,16 @@
 // 136 = 60.2 Hz. (The source game ran at 60.1.) While the display is on, vertical
 // blank sets the timer to end 1.4 ms later instead, so that the music never
 // delays work that has to be done during the blank.
+//
+// Channel 3 plays the bass. Now and then it plays a sampled drum instead, with the
+// bass mixed in: 32 samples at a time, at 8192 Hz, from an interrupt for each. As
+// the timer counts at the same rate, 32 of its steps are exactly one block. The
+// music's own work is then done after one of these interrupts.
 #define TIMER_START (uint8_t)(256 - 136)
 #define TIMER_AFTER_VBLANK (uint8_t)(256 - 12)
+
+#define TIMER_BLOCK (uint8_t)(256 - 32)
+#define SAMPLE_RATE 1792 // NRx3 and NRx4 for 8192 Hz
 
 #define REST 0x7F
 #define LENGTH 0x80 // up to 0xBF
@@ -38,11 +46,15 @@ typedef struct {
     instrument_t none;
     const uint8_t *const *songs; // four streams each
     uint16_t frequencies[72];
-    const uint8_t *hits[32];
+    const uint8_t *hits[32]; // sample or 0, then steps for the noise
+    uint16_t steps[72]; // for `step` below, by note
+    uint8_t blocks[2]; // in each sample
 } chunk_t;
 
 // Every chunk fills its bank.
 #define CHUNK ((const chunk_t *)0x4000)
+// Pages 0x42 and 0x43 hold tables for mix(), then come the samples.
+#define SAMPLES ((const uint8_t *)0x4400)
 
 typedef struct {
     uint8_t left; // frames until the next note
@@ -70,12 +82,193 @@ static volatile uint8_t song; // 0: none
 static volatile uint8_t playing; // the interrupt leaves all state alone if 0
 static uint8_t bank;
 
+static uint8_t bass[2]; // NR33 and NR34 for the bass, also while a drum plays
+static uint16_t bass_step;
+static volatile uint8_t left; // blocks of the drum still to start, plus 1; 0: no drum
+static uint8_t due; // interrupts until the music's turn
+static uint8_t beat; // interrupts since then
+static uint8_t late; // the next block has yet to be mixed
+static uint8_t block[16]; // for wave RAM
+static uint8_t half;
+static const uint8_t *sample;
+// In the bass's cycle of 65536: position, and advance per sample.
+static uint16_t phase, step;
+#define LOWEST 0x7800 // where the wave is 0, as it is when silent
+#define MIDDLE 0xC000
+
+// Copies block[] to wave RAM. The channel must be off for that, but not for long.
+static void load_block(void) __naked {
+    __asm
+        xor  a, a
+        ldh  (_NR30_REG), a
+        ld   hl, #_block
+        .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+        ld   a, (hl+)
+        ldh  (0xFF30 + n), a
+        .endm
+        ld   a, #0x80
+        ldh  (_NR30_REG), a
+        ret
+    __endasm;
+}
+
+// Adds the bass to the next 32 samples, which lie within a page. Per sample, in C:
+//
+//     phase += step;
+//     out = clip[(uint8_t)(*sample++ + triangle[phase >> 8])];
+static void mix_block(void) __naked {
+    __asm
+        ld   hl, #_sample
+        ld   a, (hl+)
+        ld   d, (hl)
+        ld   e, a
+        ld   hl, #_step
+        ld   a, (hl+)
+        ld   b, (hl)
+        ld   c, a
+        ld   hl, #_phase
+        ld   a, (hl+)
+        ld   h, (hl)
+        ld   l, a
+    1$:
+        add  hl, bc
+        push hl
+        ld   l, h
+        ld   h, #0x42
+        ld   a, (de)
+        inc  de
+        add  a, (hl)
+        inc  h
+        ld   l, a
+        ld   a, (hl)
+        swap a
+        ld   (_half), a
+        pop  hl
+        add  hl, bc
+        push hl
+        ld   l, h
+        ld   h, #0x42
+        ld   a, (de)
+        inc  de
+        add  a, (hl)
+        inc  h
+        ld   l, a
+        ld   a, (_half)
+        or   a, (hl)
+        pop  hl
+        push af             ; collect the bytes on the stack
+        ld   a, e
+        and  a, #31
+        jr   nz, 1$
+        ld   a, l
+        ld   (_phase), a
+        ld   a, h
+        ld   (_phase + 1), a
+        ld   hl, #_sample
+        ld   a, e
+        ld   (hl+), a
+        ld   (hl), d
+        ld   hl, #_block + 15
+        ld   b, #16
+    2$:
+        pop  de
+        ld   a, d
+        ld   (hl-), a
+        dec  b
+        jr   nz, 2$
+        ret
+    __endasm;
+}
+
+// Prepares the next block: after the drum's last one, the bass alone, starting
+// where the mixed one will be in its cycle.
+static void mix(void) {
+    uint8_t mapped = _current_bank;
+    uint8_t i, from;
+    if (left == 1) {
+        from = (uint8_t)(phase >> 8) >> 4;
+        for (i = 0; i != 16; i++) {
+            block[i] = from < 8 ? 0xFE - from * 0x22 : (from - 8) * 0x22 + 1;
+            from = (from + 1) & 15;
+        }
+        return;
+    }
+    step = bass_step;
+    if (!channels[2].timer) // no bass: go to the middle, and back at the end
+        step = (int16_t)((left > 5 ? MIDDLE : LOWEST) - phase) >> 6;
+    SWITCH_ROM_MBC5(bank);
+    mix_block();
+    SWITCH_ROM_MBC5(mapped);
+}
+
+static void set_bass(void) {
+    NR32_REG = channels[2].timer ? 0x20 : 0;
+    NR33_REG = bass[0];
+    NR34_REG = bass[1];
+}
+
+// Gives channel 3 back to the bass.
+static void end_drum(void) {
+    left = late = 0;
+    load_block();
+    set_bass();
+    NR34_REG = TRIGGER | bass[1];
+    TMA_REG = TIMER_START;
+    TIMA_REG = due ? TIMER_AFTER_VBLANK : TIMER_START;
+    due = 0;
+}
+
+static void start_drum(uint8_t number) {
+    CRITICAL {
+        sample = SAMPLES;
+        if (--number) sample += (uint16_t)CHUNK->blocks[0] << 5;
+        if (!left) {
+            phase = LOWEST;
+            due = beat = 0;
+        }
+        left = CHUNK->blocks[number] + 1;
+        late = 0;
+        mix();
+        TMA_REG = TIMER_BLOCK;
+        TIMA_REG = 0xFF; // at once
+    }
+}
+
+static void next_block(void) {
+    if (!--left) {
+        end_drum();
+        return;
+    }
+    load_block();
+    NR32_REG = 0x20;
+    NR33_REG = (uint8_t)SAMPLE_RATE;
+    NR34_REG = TRIGGER | SAMPLE_RATE >> 8;
+    // Mixing takes 7 lines. Do it 12 steps later if it would get in the way of
+    // the vertical blank.
+    if ((uint8_t)(LY_REG - 136) < 12) {
+        late = 1;
+        TIMA_REG = TIMER_AFTER_VBLANK;
+    } else {
+        mix();
+    }
+}
+
+static void stop_drum(void) {
+    left = 1;
+    mix();
+    end_drum();
+}
+
 static void silence(void) {
     NR12_REG = SILENT;
     NR14_REG = TRIGGER;
     NR22_REG = SILENT;
     NR24_REG = TRIGGER;
-    NR32_REG = 0;
+    channels[2].timer = 0;
+    CRITICAL {
+        if (left) stop_drum();
+        NR32_REG = 0;
+    }
     NR42_REG = SILENT;
     NR44_REG = TRIGGER;
 }
@@ -210,7 +403,7 @@ static uint8_t advance(channel_t *c) __naked {
 }
 
 static void set_frequency(channel_t *c, uint16_t frequency) {
-    volatile uint8_t *port = c->port;
+    volatile uint8_t *port = c->port; // for channel 3: bass[]
     c->high = frequency >> 8;
     *port++ = (uint8_t)frequency;
     *port = frequency >> 8;
@@ -271,25 +464,28 @@ static void triangle(void) {
     uint8_t note;
     if (--c->stream.left) {
         bend(c);
-        if (c->timer && !--c->timer) NR32_REG = 0;
-        return;
+        if (c->timer) c->timer--;
+    } else {
+        note = advance(c);
+        c->bend = 0;
+        c->timer = 0;
+        if (note != REST) {
+            start_note(c, note);
+            c->timer = c->stream.gate;
+            bass_step = CHUNK->steps[note];
+        }
     }
-    note = advance(c);
-    c->bend = 0;
-    c->timer = 0;
-    if (note != REST) {
-        start_note(c, note);
-        c->timer = c->stream.gate;
-    }
-    NR32_REG = c->timer ? 0x20 : 0;
+    if (!left) set_bass();
 }
 
 static void noise(void) {
     channel_t *c = &channels[3];
     const uint8_t *step;
     if (!--c->stream.left) {
-        c->envelope = CHUNK->hits[advance(c) & 31];
+        step = CHUNK->hits[advance(c) & 31];
         c->timer = 1;
+        c->envelope = step + 1;
+        if (*step) start_drum(*step);
     }
     if (!c->timer || --c->timer) return;
     step = c->envelope;
@@ -320,8 +516,32 @@ static void tick(void) {
     song = 0;
 }
 
+static void timer(void) {
+    if (!left) {
+        tick();
+        return;
+    }
+    if (late) {
+        late = 0;
+        TIMA_REG += 12; // the rest of the block
+        mix();
+    } else {
+        next_block();
+        beat++;
+    }
+    if (LCDC_REG & LCDCF_ON) {
+        if (!due || --due) return;
+    } else {
+        if (!left || beat < 4) return;
+    }
+    beat = 0;
+    enable_interrupts(); // the next block will not wait
+    tick();
+}
+
 static void follow_display(void) {
-    TIMA_REG = TIMER_AFTER_VBLANK;
+    if (!left) TIMA_REG = TIMER_AFTER_VBLANK;
+    else due = TIMA_REG > TIMER_AFTER_VBLANK || IF_REG & TIM_IFLAG ? 2 : 1;
 }
 
 void music_play(uint8_t number) {
@@ -354,27 +574,19 @@ void music_play(uint8_t number) {
 }
 
 void music_init(void) {
-    uint8_t i;
     NR52_REG = 0x80;
     NR51_REG = 0xFF;
     NR50_REG = 0x77;
     NR10_REG = 0;
-    for (i = 0; i != 8; i++) {
-        AUD3WAVE[i] = 0xFE - i * 0x22;
-        AUD3WAVE[i + 8] = 0x01 + i * 0x22;
-    }
-    NR30_REG = 0x80;
     silence();
-    NR34_REG = TRIGGER;
+    stop_drum(); // starts channel 3
     channels[0].port = &NR13_REG;
     channels[1].port = &NR23_REG;
-    channels[2].port = &NR33_REG;
+    channels[2].port = bass;
     CRITICAL {
-        add_TIM(tick);
+        add_TIM(timer);
         add_VBL(follow_display);
     }
-    TMA_REG = TIMER_START;
-    TIMA_REG = TIMER_START;
     TAC_REG = TACF_START | TACF_4KHZ;
     set_interrupts(VBL_IFLAG | TIM_IFLAG);
 }
