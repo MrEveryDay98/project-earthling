@@ -58,9 +58,17 @@ static void wait(uint8_t frames) {
 
 void effect_flash(void) BANKED {
     static const palette_color_t tints[3] = {RGB(31, 23, 31), RGB(28, 28, 15), RGB(31, 31, 31)};
-    uint8_t i;
+    uint8_t i, soft;
+    pack_read(ASSET_RULES, 0, RULES_SOFT, &soft, 1);
     keep();
-    for (i = 0; i != 60; i++) tint(tints[i % 3], STEPS, COLORS);
+    if (soft) { // one tint comes and goes in the same time
+        for (i = 1; i != 2 * STEPS; i++) {
+            tint(tints[0], i < STEPS ? i : 2 * STEPS - i, COLORS);
+            wait(5); // mixing takes a while too
+        }
+    } else {
+        for (i = 0; i != 60; i++) tint(tints[i % 3], STEPS, COLORS);
+    }
     tint(0, 0, COLORS);
 }
 

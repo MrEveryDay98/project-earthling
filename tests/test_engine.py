@@ -2,6 +2,7 @@
 
 Set EARTHLING_ROM to your own dump to walk the real world as well.
 """
+import functools
 import os
 import random
 import struct
@@ -92,12 +93,17 @@ class Model:
         return False
 
 
+@functools.cache
+def engine():
+    with tempfile.TemporaryDirectory() as folder:
+        return cli.compile_engine(LCC, Path(folder))
+
+
 class Machine:
     def __init__(self, rom, folder, actors=False, start=None, sound=False, bag=None,
-                 title=False):
-        engine = cli.compile_engine(LCC, Path(folder) / "engine")
+                 title=False, soft=False):
         path = Path(folder) / "test.gbc"
-        assets = {a[:2]: a[2] for a in convert.assets(rom) if actors or a[0] != pack.ACTORS}
+        assets = {a[:2]: a[2] for a in convert.assets(rom, soft) if actors or a[0] != pack.ACTORS}
         if not title:  # then the engine starts in the world
             del assets[pack.PICTURE, 2]
         if start:
@@ -105,7 +111,7 @@ class Machine:
         if bag:
             assets[pack.CHARACTERS, 0] = (
                 fixture.character(bag) + assets[pack.CHARACTERS, 0][64:])
-        path.write_bytes(pack.link(engine, pack.build((*a, b) for a, b in assets.items())))
+        path.write_bytes(pack.link(engine(), pack.build((*a, b) for a, b in assets.items())))
         self.path, self.sound = str(path), sound
         self.model = Model(rom)
         self.switch_on()
@@ -881,6 +887,55 @@ class EngineTest(unittest.TestCase):
         gb.tick(60, False)
         self.assertEqual(self.palettes(gb), before)
         self.assertEqual(len(self.sprites(gb)), len(world))  # one of them wanders
+
+    def test_soft_flash(self):
+        x, y = fixture.WARPER
+        for soft in (False, True):
+            gb = self.start(fixture.build(), actors=True, start=(x, y + 1), soft=soft).gb
+            self.answer(gb, "up")
+            gb.button("a", 4)
+            self.assertAlmostEqual(self.flash(gb, soft, limit=8), 60, delta=8)
+
+    def test_soft_battle(self):
+        rom = fights.with_statue(fixture.build(), fights.BLOBS)
+        for soft in (False, True):
+            gb = self.start(rom, actors=True, soft=soft).gb
+            self.answer(gb, "left")
+            gb.button("a", 4)
+            white = b"\xff\x7f" * 16
+            seen = set()
+            for _ in range(60):
+                gb.tick(1, False)
+                seen.add(self.palettes(gb))
+            self.assertEqual(white in seen, not soft)
+            self.battle(gb)
+            for _ in range(2):  # an enemy blinks when hit, then the picture shakes
+                gb.button("a", 4)
+                gb.tick(20, False)
+            self.assertAlmostEqual(self.flash(gb, soft, limit=1), 15, delta=4)
+            self.assertAlmostEqual(self.flash(gb, soft, limit=1), 40, delta=6)
+
+    def flash(self, gb, soft, limit):
+        """Waits for the first colour to change and come back. Checks that it only
+        goes in steps of at most limit if soft. Returns the number of frames."""
+        def colour():
+            value = int.from_bytes(self.palettes(gb)[:2], "little")
+            return [value >> shift & 31 for shift in (0, 5, 10)]
+
+        first = last = colour()
+        frames, largest, still = 0, 0, 0
+        for _ in range(900):
+            gb.tick(1, False)
+            now = colour()
+            largest = max(largest, *(abs(a - b) for a, b in zip(now, last)))
+            last = now
+            frames += now != first or frames > 0
+            still = still + 1 if now == first else 0
+            if frames and still == 12:
+                break
+        self.assertTrue(frames)
+        self.assertEqual(largest <= limit, soft, largest)
+        return frames - still
 
     def test_defeat(self):
         rom = fights.with_statue(fixture.build(), fights.ONE_GIANT)

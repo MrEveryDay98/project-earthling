@@ -61,6 +61,7 @@ static uint8_t hidden; // the place that blinks + 1
 static uint8_t sprites; // used so far
 static uint8_t tiles[COLUMNS], attributes[COLUMNS];
 static uint8_t colours[64];
+static uint8_t soft; // flashes, as chosen when the ROM was built
 
 static uint8_t byte(uint16_t offset) {
     return pack_byte(&data, offset);
@@ -202,7 +203,6 @@ void battle_point(uint8_t slot) {
 }
 
 // All flashes of a battle go through here, one call for each change of colour.
-// To soften them, change what this does.
 static void tint(palette_color_t colour, uint8_t count) {
     uint8_t i, j;
     vsync();
@@ -212,6 +212,20 @@ static void tint(palette_color_t colour, uint8_t count) {
 
 static void backdrop(palette_color_t colour) {
     tint(colour, 1);
+}
+
+// Soft flashes: up to a quarter of the colour comes and goes in so many steps.
+#define STRENGTH 8
+
+static palette_color_t dim(palette_color_t colour, uint8_t strength) {
+    uint8_t red = (uint8_t)colour & 31, green = (uint8_t)(colour >> 5) & 31;
+    uint8_t blue = (uint8_t)(colour >> 10);
+    return RGB(red * strength >> 5, green * strength >> 5, blue * strength >> 5);
+}
+
+static void glow(palette_color_t colour, uint8_t step, uint8_t steps) {
+    if (step > steps - step) step = steps - step;
+    backdrop(dim(colour, step < STRENGTH ? step : STRENGTH));
 }
 
 // The world goes: one white picture, then a black circle grows from the middle.
@@ -226,7 +240,8 @@ void battle_close(void) BANKED {
         BCPS_REG = i;
         *kept++ = BCPD_REG;
     }
-    tint(RGB_WHITE, 4);
+    pack_read(ASSET_RULES, 0, RULES_SOFT, &soft, 1);
+    if (!soft) tint(RGB_WHITE, 4);
     vsync();
     set_bkg_palette(0, 8, (const palette_color_t *)colours);
     for (radius = 1; radius != LAST_RADIUS + 1; radius++) {
@@ -250,8 +265,14 @@ void battle_close(void) BANKED {
     }
 }
 
+#define BLINK_FRAMES 18
+
 static void blink(uint8_t place, palette_color_t colour) {
     uint8_t i;
+    if (soft) {
+        for (i = 1; i <= BLINK_FRAMES; i++) glow(colour, i, BLINK_FRAMES);
+        return;
+    }
     for (i = 0; i != 3; i++) {
         hidden = place + 1;
         battle_draw();
@@ -279,11 +300,12 @@ static void move_enemies(int8_t x, int8_t y) {
 }
 
 static void shake(const int8_t *steps, uint8_t count, palette_color_t colour) {
-    uint8_t times, i;
+    uint8_t times, i, done = 0;
     const int8_t *step;
     for (times = steps[0]; times; times--) {
         for (i = 0, step = steps + 1; i != count; i++, step += 2) {
-            backdrop(i & 1 ? colour : RGB_BLACK);
+            if (soft) glow(colour, ++done, steps[0] * count);
+            else backdrop(i & 1 ? colour : RGB_BLACK);
             move_enemies(step[0], step[1]);
             move_bkg(battle_group.scroll + step[0], step[1]);
             battle_wait(1);
@@ -313,7 +335,7 @@ void battle_sing(uint8_t turns) BANKED {
     music_play(SONG_SUNG);
     for (; turns; turns--) {
         for (i = 47; i; i--) {
-            backdrop(tones[(i & 15) >> 1]);
+            backdrop(soft ? dim(tones[(i & 15) >> 1], STRENGTH) : tones[(i & 15) >> 1]);
             battle_wait(2);
         }
     }

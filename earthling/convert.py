@@ -17,7 +17,7 @@ def encode_doors(doors):
     return bytes(out)
 
 
-def assets(rom):
+def assets(rom, soft_flashes=False):
     world = World(rom)
     tiles = gfx.nes_to_gb_tiles(rom.chr)
     for page in range(len(tiles) // 0x1000):
@@ -49,7 +49,8 @@ def assets(rom):
         yield pack.SCRIPTS, number, chunk
     yield pack.ITEMS, 0, items.pack_items(rom.prg)
     yield pack.CHARACTERS, 0, party.characters(rom.prg)
-    yield pack.RULES, 0, party.rules(rom.prg) + gfx.nes_palettes_to_gbc(range(64))
+    yield pack.RULES, 0, (party.rules(rom.prg) + gfx.nes_palettes_to_gbc(range(64))
+                             + bytes((soft_flashes,)))
     for number, picture in enumerate(title.pictures(rom)):
         yield pack.PICTURE, number, picture
     yield pack.NAMES, 0, title.names(rom)

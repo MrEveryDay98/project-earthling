@@ -21,6 +21,10 @@ export GBDK_HOME=/path/to/gbdk
 python3 -m earthling build path/to/your-rom.nes
 ```
 
+Add `--soft-flashes` to replace the original's full-screen flashes, in cutscenes and
+battles, with slow, pale tints. Fast flashes can be dangerous for people with
+photosensitive epilepsy; the soft ones have not been tested with any medical standard.
+
 The result is `build/earthling.gbc`, an MBC5 ROM for any GBC emulator or flash
 cartridge. Supported dump (hash of PRG+CHR, so header differences don't matter):
 

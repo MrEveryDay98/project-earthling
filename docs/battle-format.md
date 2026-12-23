@@ -335,6 +335,7 @@ Measured in the original at 60 frames per second:
 - The rules and texts are the original's. The random numbers aren't.
 - The screen has 20 columns instead of 32, so groups are moved closer together, the
   farther ones raised behind the others, if they don't fit side by side.
-- Flashes have the original's colours and speed. All of them go through `tint()` in
-  `battle_screen.c`.
+- Flashes have the original's colours and speed, or with `--soft-flashes` a quarter of
+  the colour that comes and goes slowly in the same time. All of them go through
+  `tint()` in `battle_screen.c`.
 - Missing: sound effects and the scene before the final battle.

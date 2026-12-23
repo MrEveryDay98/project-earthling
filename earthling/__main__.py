@@ -55,7 +55,7 @@ def cmd_build(args):
     print(f"source: {world.check_supported(rom)}")
     output = Path(args.output)
     engine = compile_engine(find_lcc(args.gbdk), output.parent / "engine")
-    image = pack.link(engine, pack.build(convert.assets(rom)))
+    image = pack.link(engine, pack.build(convert.assets(rom, args.soft_flashes)))
     output.write_bytes(image)
     print(f"wrote {output} ({len(image) // 1024} KiB)")
 
@@ -75,6 +75,8 @@ def main(argv=None):
         if name == "build":
             p.add_argument("-o", "--output", default="build/earthling.gbc")
             p.add_argument("--gbdk", help="GBDK-2020 directory")
+            p.add_argument("--soft-flashes", action="store_true",
+                           help="slow, pale tints in place of the original's full-screen flashes")
     args = parser.parse_args(argv)
     try:
         args.func(args)
