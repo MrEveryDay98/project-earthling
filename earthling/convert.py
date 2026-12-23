@@ -1,7 +1,7 @@
 """Turns a parsed ROM into the asset list consumed by the engine."""
 import struct
 
-from . import (actors, dialogue, fights, gfx, items, pack, party, ship, songs,
+from . import (actors, dialogue, ending, fights, gfx, items, pack, party, ship, songs,
                sounds, title)
 from .music import Music
 from .text import Text
@@ -60,6 +60,8 @@ def assets(rom, soft_flashes=False):
     for number, blob in enumerate(fights.assets(rom)):
         yield pack.BATTLE, number, blob
     yield pack.BATTLE, 2, ship.scene(rom)
+    for number, blob in enumerate(ending.ending(rom)):
+        yield pack.BATTLE, 3 + number, blob
     index, chunks = dialogue.pack_script(Text(rom), pack.BANK)
     yield pack.TEXT_INDEX, 0, index
     for number, chunk in enumerate(chunks):

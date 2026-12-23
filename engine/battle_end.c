@@ -5,6 +5,7 @@
 #include <gb/cgb.h>
 
 #include "actors.h"
+#include "ending.h"
 #include "motion.h"
 #include "music.h"
 #include "screens.h"
@@ -244,6 +245,10 @@ uint8_t battle_run(uint8_t number, uint8_t scripted) BANKED {
     battle_wait(LAST_FRAMES);
     dialogue_close();
     screen_hide(0);
+    if (!lost && battle.kind >= KIND_FINAL) {
+        ship_sink();
+        ending_run();
+    }
     load_party_palettes();
     if (lost) {
         go_back(battle.result == LOST_STORY);

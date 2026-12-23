@@ -311,7 +311,7 @@ the journey ends there. There are no objects during the ride.
 | 4 | whirlpool, everything blue |
 | 5 | stars, everything blue, with a sound |
 | 6 | fades out |
-| 7 | the ending and the credits |
+| 7 | fades out; 90 frames of silence, full HP and PP for all who haven't fainted, song 20 for 216 frames or until B **[run]** |
 
 After 3, 6 and 7 the party arrives behind each other, not on one place. **[run]**
 
@@ -344,7 +344,7 @@ These differ from the source:
 
 - 1F: shown in the window's border. 5B-5D: silent.
 - 09, 37: B counts as "no" and "cancel".
-- 3C: silent. 4 and 5 only fade to blue, and 7 only fades out.
+- 3C: silent, but for 7, which is complete. 4 and 5 only fade to blue.
 - The list of objects stays the same until paths and all vehicles but the train
   have come to an end, also where another list begins.
 - The aeroplane rises 3 metatiles instead of 5, which would be off the screen.

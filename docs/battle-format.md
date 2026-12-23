@@ -314,7 +314,7 @@ The original ran in an emulator with patches that record every random number.
 
 Not run: characters 6 and 7 gaining levels.
 
-## The scene before the final battle
+## The scenes before and after the final battle
 
 Battle A2 calls bank 14 at `$9779` first, wherever it was started. The picture is made of
 four name tables below each other in CHR banks 54-57, with tiles from banks 50-53. The top
@@ -331,12 +331,22 @@ split at line 159 keeps the ground in place while the rest scrolls.
 |---|---|
 | bit 7 | the picture moves by a line every 4 frames |
 | bit 6 | down instead of up |
-| bit 5 | by 4 lines every frame instead |
-| bit 2 | the picture shakes |
+| bit 5 | by a line every frame instead, and twice as fast with each further pair that has this bit |
+| bit 2 | the picture shakes: 2 pixels to the side and back, every other frame, each time with noise effect 0A |
 | bits 0-1 | first the background colour is number 1-3 at `$9A05` for 2 frames |
 
-Only bits 7, 0 and 1 are used here: 176 lines in 704 frames, with seven flashes. The
-ending uses the same routine with the scripts at `$99D5`, `$99E0` and `$99E9`.
+Only bits 7, 0 and 1 are used here: 176 lines in 704 frames, with seven flashes.
+
+The movement stops at line 80 going down, and going up when row 120 is at the top, 960
+lines in all. What is below the picture is blank.
+
+After a victory `$14:97A3` shows the same place again, with the ship up. **[run]**
+
+1. Song B starts and the script at `$99D5` runs: the ship sinks.
+2. The music stops and the script at `$99E0` runs: everything shakes.
+3. Noise effect 9 and effect 1 for both pulses start, and with the script at `$99E9` the
+   whole ship rushes past, upwards, four times as fast in the end.
+4. The picture goes black, and the [ending](ending-format.md) starts.
 
 ## Flashes
 
@@ -362,8 +372,8 @@ Measured in the original at 60 frames per second:
 - Flashes have the original's colours and speed, or with `--soft-flashes` a quarter of
   the colour that comes and goes slowly in the same time. All of them go through
   `tint()` in `battle_screen.c`.
-- The scene before the final battle is ASSET_BATTLE 2, made by `ship.py` and shown by
-  `ship.c`. The ground is the window layer and the ship the background, so the picture
+- The scenes before and after the final battle are ASSET_BATTLE 2, made by `ship.py` and
+  shown by `ship.c`. The ground is the window layer and the ship the background, so the picture
   needs no split. The lines where they meet are the source's, but the ship's widest part
   is 40 pixels narrower, and it is centred. Its flashes follow `--soft-flashes` too.
 - Missing: sound effects.

@@ -1,4 +1,4 @@
-"""The scene before the last battle, see docs/battle-format.md."""
+"""The scenes before and after the last battle, see docs/battle-format.md."""
 import struct
 
 from . import gfx
@@ -6,10 +6,11 @@ from . import gfx
 CODE = 0x28000            # bank 0x14 at $8000
 FADE = CODE + 0x177A      # operand: the colour the world fades to
 FIRST = CODE + 0x177F     # operand: the first line on screen / 16
-SCRIPT = CODE + 0x19C2
+FIRST_AFTER = CODE + 0x17A4
+SCRIPTS = CODE + 0x19C2   # one before the battle, three after it
 FLASHES = CODE + 0x1A05   # colours 1-3
 PALETTES = CODE + 0x1A0D
-SCRIPT_SIZE = 24
+SCRIPTS_SIZE = 56
 NAMES = 0x15000           # in CHR: name tables below each other
 TILES = 0x50 * 0x400
 
@@ -18,6 +19,7 @@ WIDTH = 32
 COLUMNS, LEFT = 20, 6     # what this screen shows of the width
 SKY_ROWS = 20             # above the ground, on the source's screen
 GROUND_ROWS = 7
+LAST = 120                # rows of the picture
 DISC_ROWS = 6             # too wide for the screen, so they get narrower
 NARROWER = 20             # pixels on either side
 DISC_EDGES = 48, 112      # where to look for them
@@ -77,17 +79,18 @@ def _rows(cells, bank):
 
 
 def scene(rom):
-    """scene_t in engine/ship.c, the rows of the ground and those of the ship that come
-    up (tiles, then attributes), and the tiles of the first ones."""
+    """scene_t in engine/ship.c, the rows of the ground and those of the ship (tiles, then
+    attributes), and the tiles of the first ones."""
     prg, chr_ = rom.prg, rom.chr
-    end = SCRIPT
-    while prg[end]:
-        end += 2
-    script = prg[SCRIPT:end] + b"\0"
-    if len(script) > SCRIPT_SIZE:
-        raise ValueError("the ship's script is too long")
+    end = SCRIPTS
+    for _ in range(4):
+        while prg[end]:
+            end += 2
+        end += 1
+    scripts = prg[SCRIPTS:end]
+    if len(scripts) > SCRIPTS_SIZE:
+        raise ValueError("the ship's scripts are too long")
     first = prg[FIRST] * 2 + SKY_ROWS
-    lines = sum(count // 4 for count, mode in zip(script[::2], script[1::2]) if mode & 0x80)
     tiles, disc = _disc(chr_, first)
 
     def cells(start, stop):
@@ -96,6 +99,7 @@ def scene(rom):
     return b"".join((
         gfx.nes_palettes_to_gbc([prg[FADE], *prg[FLASHES + 1:FLASHES + 4]]),
         gfx.nes_palettes_to_gbc(prg[PALETTES:PALETTES + 16]),
-        struct.pack(f"2B{SCRIPT_SIZE}s", len(tiles), _cell(chr_, 0, first - 1)[0], script),
+        struct.pack(f"4B{SCRIPTS_SIZE}s", len(tiles), _cell(chr_, 0, first - 1)[0],
+                    LAST - first, (prg[FIRST_AFTER] - prg[FIRST]) * 2, scripts),
         _rows(cells(0, GROUND_ROWS), 8), _rows(disc, 0),
-        _rows(cells(first + DISC_ROWS, first + lines // 8), 8), *tiles))
+        _rows(cells(first + DISC_ROWS, LAST), 8), *tiles))

@@ -257,8 +257,7 @@ request bytes) also matched an NES emulator running the game, for songs 1-0x32
 over 400 frames each. Doors to 18 different songs, the first room and two enemy
 groups for each battle song were checked in the emulator.
 
-Read from the code but not run: script opcodes, the ending's requests, sound
-effect priorities. Not established: what `$6707` counts (probably the party).
+Read from the code but not run: script opcodes, sound effect priorities. Not established: what `$6707` counts (probably the party).
 
 The Game Boy player was compared with the same prediction for all 52 songs, through
 two repeats or to the end: every note starts on the predicted frame, volumes and

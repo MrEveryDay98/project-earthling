@@ -64,7 +64,7 @@ bank, storage and saving (on the cartridge).
 
 Battles follow the original's rules: random ones and those of the story, all actions,
 items and PSI, automatic fighting, running away, experience, levels, found items and
-defeat, and the scene before the final battle.
+defeat, the scenes before and after the final battle, and the ending with the credits.
 
 People walk about in cutscenes and lead the player along, party members join, leave
 and walk behind the player, and the train, aeroplane, tank and boat work. So do the
@@ -77,7 +77,7 @@ town map is shown at its full size; scroll it with the D-pad.
 All 52 songs are converted. The first room, doors, scripts and battles choose the
 song. The two drum samples are imitated with noise.
 
-Not working yet: the ending and sound effects.
+Not working yet: sound effects.
 
 ## Layout
 
@@ -85,9 +85,9 @@ Not working yet: the ending and sound effects.
   decode the ROM, `items.py`, `party.py`, `actors.py` and `songs.py` prepare items,
   characters, map objects and songs, `dialogue.py` re-wraps the script, `battle.py`
   decodes battles and `fights.py` prepares them, `title.py` prepares the screens
-  before the game and the town map, `convert.py` lists the assets, `pack.py` links
-  them behind the engine.
-- `engine/`: the GBDK engine. Code is in bank 0 and even banks up to 10; assets start at
+  before the game and the town map, `ending.py` those after it, `convert.py` lists
+  the assets, `pack.py` links them behind the engine.
+- `engine/`: the GBDK engine. Code is in bank 0 and even banks up to 12; assets start at
   bank 16.
 - `docs/`: the source ROM's data formats.
 

@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 
 from earthling import __main__ as cli
-from earthling import convert, gfx, ines, pack, party, text, world
-from tests import fights, fixture
+from earthling import convert, ending, gfx, ines, pack, party, text, world
+from tests import fights, finale, fixture
 
 try:
     from pyboy import PyBoy
@@ -854,6 +854,30 @@ class EngineTest(unittest.TestCase):
         self.answer(gb, "down")
         self.assertAt(gb, (x + 1 - 19, y + 1))
 
+    def test_night(self):
+        rom, (x, y) = fixture.build(), fixture.WARPER
+        leave = bytes((0x3C, 6, 0x3D))
+        self.assertEqual(rom.prg.count(leave), 1)
+        rom = dataclasses.replace(rom, prg=rom.prg.replace(leave, bytes((0x3C, 7, 0x3D))))
+        for button, night in ((None, 90 + 216), ("b", 90 + 30)):
+            gb = self.start(rom, actors=True, start=(x, y + 1)).gb
+            self.answer(gb, "up", "start")
+            self.assertEqual(self.rows(gb, 7, 1), [" Name      15   5"])
+            self.answer(gb, "b")
+            gb.button("a", 4)
+            dark = longest = 0
+            for _ in range(1000):
+                gb.tick(1, False)
+                self.assertTrue(gb.memory[0xFF40] & 0x80)
+                dark = 0 if any(self.palettes(gb)) else dark + 1
+                longest = max(dark, longest)
+                if button and dark == 90 + 30:
+                    gb.button(button, 4)
+            self.assertAlmostEqual(longest, night, delta=45)
+            self.assertAt(gb, fixture.WARP_TO)
+            self.answer(gb, "start")
+            self.assertEqual(self.rows(gb, 7, 1), [" Name      40   9"])
+
     def test_large_member(self):
         x, y = fixture.GIANT
         gb = self.start(fixture.build(), actors=True, start=(x + 1, y)).gb
@@ -1177,7 +1201,7 @@ class EngineTest(unittest.TestCase):
             people = len(self.sprites(gb))
             gb.button("a", 4)
             gb.tick(150, False)
-            rows = [scene[66 + y * 40:][:40] for y in range(14)]
+            rows = [scene[100 + y * 40:][:40] for y in range(14)]
 
             def shown(at):
                 return b"".join(bytes(gb.memory[bank, at:at + 20]) for bank in (0, 1))
@@ -1192,6 +1216,110 @@ class EngineTest(unittest.TestCase):
             gb.tick(240, False)
             self.assertIn("Giant is here.", self.battle(gb))
             self.assertEqual(self.rows(gb, 1, 1), ["Name     1  15   5"])
+
+    def test_ending(self):
+        rom = fights.with_statue(fixture.build(), fights.EASY_LAST, first=bytes([0x66]))
+        for soft in (False, True):
+            machine = self.start(rom, actors=True, soft=soft)
+            gb, parts = machine.gb, ending.ending(rom)
+            self.answer(gb, "left")
+            gb.button("a", 4)
+            gb.tick(60, False)
+            self.keyboard(gb, "ZOE", rows=2)
+            self.keys(gb, "start")
+            seen = []
+            for _ in range(8):
+                seen += self.battle(gb, "a", "a", ends="Well done.", limit=6000)
+                if "Well done." in seen:
+                    break
+            self.assertIn("Well done.", seen)
+            self.sinking(gb)
+            self.pictures(gb, parts[0], soft)
+
+    def sinking(self, gb):
+        """What rose before the battle sinks, shakes, then rushes past."""
+        for _ in range(600):
+            gb.tick(1, False)
+            if gb.memory[0xFF40] & 0x20 and gb.memory[0xFF4A] == 94 and any(self.palettes(gb)):
+                break
+        gb.button("a", 4)
+        self.assertEqual(gb.memory[0xFF42], fights.RISEN * 8)
+        seen = []
+        for _ in range(500):
+            gb.tick(1, False)
+            seen.append((gb.memory[0xFF43], gb.memory[0xFF42]))
+        down = seen.index((2, 16))
+        self.assertEqual({x for x, _ in seen[:down]}, {0})
+        self.assertIn((0, 8), seen[down:])
+        lines = [y for _, y in seen]
+        up = next(i for i in range(down, 500) if lines[i] > lines[i - 1])
+        self.assertAlmostEqual(lines[up + 20] - lines[up], 20, delta=1)
+        self.assertAlmostEqual(lines[up + 50] - lines[up + 40], 20, delta=2)
+        self.assertEqual(lines[-1], (fights.SHIP_ROWS + 12) * 8 & 255)
+        self.assertEqual(lines[-2], lines[-1])
+
+    def pictures(self, gb, data, soft):
+        def line(y, bank=0):
+            return bytes(gb.memory[bank, 0x9800 + y * 32:0x9814 + y * 32])
+
+        def words(y):
+            return "".join(map(text.char, line(y))).rstrip(" " + text.char(0))
+
+        def figures():
+            """Screen positions; each has two sprites."""
+            oam = [bytes(gb.memory[0xFE00 + i * 4:0xFE02 + i * 4]) for i in range(0, 40, 2)]
+            return [(x - 8, y - 16) for y, x in oam if y]
+
+        def wait(condition, limit=700):
+            for frames in range(limit):
+                if condition():
+                    return frames
+                gb.tick(1, False)
+            self.fail("it doesn't go on")
+
+        def page(number):
+            at = pages[number] + 4
+            return [data[at + y * 20:][:20] for y in range(32)]
+        at = [i for i in range(len(data) - 644) if data[i:i + 4] == bytes((0x20, 0x22, 0x24, 0x25))]
+        pages = [at[0], at[1], at[2]]
+        self.assertEqual(len(at), 3)
+        dark = lambda: not any(self.palettes(gb))
+        wait(dark)
+        wait(lambda: not dark())
+        self.assertFalse(gb.memory[0xFF40] & 0x20)
+        self.assertEqual([line(y) for y in range(16)], page(0)[:16])
+        self.assertEqual([line(y, 1) for y in range(16)], page(0)[16:])
+        gb.tick(20, False)
+        self.assertEqual(words(16), "Here is Name")
+        first = figures()
+        self.assertEqual(first, [(32, 89)])
+        wait(lambda: figures() != first)  # it starts walking
+        gb.tick(20, False)
+        self.assertAlmostEqual(figures()[0][0], 32 + 21, delta=1)
+        self.assertNotIn("Here", words(16))
+        wait(dark)
+        gb.tick(3, False)
+        self.assertEqual((figures(), words(16)), ([], ""))
+
+        wait(lambda: not dark())
+        self.assertIn("By nobody", words(6))
+        self.assertEqual(words(8)[1:], "ZOE")
+        wait(dark)
+
+        wait(lambda: not dark())
+        self.assertEqual(len(figures()), 2)
+        wait(lambda: len(figures()) == 3)
+        seen = []
+        while len(figures()) == 3:
+            seen.append(figures()[2])
+            gb.tick(1, False)
+        self.assertGreater(seen[-1][0], 70)
+        wait(dark)
+
+        wait(lambda: not dark())
+        gb.tick(900, False)
+        self.assertEqual(words(16), "Bye.")
+        self.assertEqual([line(y) for y in range(16)], page(2)[:16])
 
     def flash(self, gb, soft, limit):
         """Waits for the first colour to change and come back. Checks that it only

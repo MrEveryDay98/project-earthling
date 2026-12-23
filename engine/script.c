@@ -11,6 +11,7 @@
 #include "effects.h"
 #include "menu.h"
 #include "motion.h"
+#include "music.h"
 #include "pack.h"
 #include "party.h"
 #include "screens.h"
@@ -22,6 +23,11 @@
 #define MELODY_FLAGS 30 // the flag byte that holds the eight melodies
 
 #define EVENT_TRIGGER 0x40
+
+#define SILENCE 0x3F
+#define SONG_NIGHT 0x20
+#define BEFORE_NIGHT 90 // frames
+#define NIGHT 216
 
 #define MAX_ACCOUNT 0xFFFFFFul // as many bytes as the source game has for it
 
@@ -128,6 +134,28 @@ static uint8_t give_anyone(void) {
     }
     member = state.party[0];
     return 0;
+}
+
+static void rest(void) {
+    uint8_t i;
+    character_t *who;
+    for (i = 0; i != PARTY && state.party[i]; i++) {
+        who = MEMBER(i);
+        if (who->condition & CONDITION_FAINTED) continue;
+        who->hp = who->max_hp;
+        who->pp = who->max_pp;
+    }
+}
+
+// In the dark, between two places. B ends it.
+static void night(void) {
+    uint8_t i;
+    music_play(SILENCE);
+    for (i = BEFORE_NIGHT; i; i--) vsync();
+    rest();
+    music_play(SONG_NIGHT);
+    for (i = NIGHT; i && !(joypad() & J_B); i--) vsync();
+    music_play(state.song);
 }
 
 // Keeps a character's weapon until later.
@@ -298,14 +326,7 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             case 0x53: party_cure(CHARACTER(member), ~next()); continue;
             case 0x59: CHARACTER(member)->condition |= next(); continue;
             case 0x54: fail = CHARACTER(member)->level < next(); break;
-            case 0x55: // rest
-                for (a = 0; a != PARTY && state.party[a]; a++) {
-                    who = MEMBER(a);
-                    if (who->condition & CONDITION_FAINTED) continue;
-                    who->hp = who->max_hp;
-                    who->pp = who->max_pp;
-                }
-                continue;
+            case 0x55: rest(); continue;
 
             case 0x1B: fail = !state.earned; break;
             case 0x1D: script_number = next16(); continue;
@@ -490,6 +511,7 @@ uint8_t script_run(uint8_t number, uint8_t event, uint8_t player_facing) BANKED 
         if (warp) {
             warp = 0;
             if (leaving) effect_leave(leaving);
+            if (leaving == LEAVE_NIGHT) night();
             motion_in_line = leaving == LEAVE_FLASHING || leaving >= LEAVE_IN_LINE;
             leaving = 0;
             world_music(warp_song);

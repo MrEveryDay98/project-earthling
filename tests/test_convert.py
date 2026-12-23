@@ -2,10 +2,10 @@ import dataclasses
 import struct
 import unittest
 
-from earthling import (actors, battle, convert, dialogue, gfx, ines, items, music, objects, pack,
+from earthling import (actors, battle, convert, dialogue, ending, gfx, ines, items, music, objects, pack,
                        party, ship, songs, text, title, world)
 from earthling import fights as fight_assets
-from tests import fights, fixture
+from tests import fights, finale, fixture
 
 
 class InesTest(unittest.TestCase):
@@ -420,12 +420,14 @@ class ShipTest(unittest.TestCase):
         self.assertEqual(blob[2:8], gfx.nes_palettes_to_gbc((0x16, 0x30, 0x12)))
         tiles, blank = blob[40:42]
         self.assertEqual((tiles, blank), (5, 0))
-        self.assertEqual(blob[42:66].rstrip(b"\0"), fights.RISE[:-1])
-        rows = [blob[66 + y * 40:][:40] for y in range(ship.GROUND_ROWS + 7)]
-        self.assertEqual(len(blob), 66 + 40 * len(rows) + 16 * tiles)
+        self.assertEqual(blob[42:44], bytes((fights.SHIP_ROWS, fights.RISEN)))
+        self.assertEqual(blob[44:100].rstrip(b"\0") + b"\0",
+                         fights.RISE + fights.SINK + fights.SHAKE + fights.RUSH)
+        rows = [blob[100 + y * 40:][:40] for y in range(ship.GROUND_ROWS + fights.SHIP_ROWS)]
+        self.assertEqual(len(blob), 100 + 40 * len(rows) + 16 * tiles)
         self.assertEqual(rows[1][:3], bytes(fights.STONE + (6 + 1 + x) % 5 for x in range(3)))
         self.assertEqual(rows[1][20:], b"\x08" * 20)
-        self.assertEqual(rows[-1][:20], bytes(range(6, 26)))
+        self.assertEqual(rows[ship.GROUND_ROWS + 6][:20], bytes(range(6, 26)))
         # 24 tiles wide, but 20 pixels narrower on either side
         left, middle, right = (list(blob[-80:][rows[ship.GROUND_ROWS][x] * 16:][:16])
                                for x in (0, 9, 19))
@@ -439,6 +441,111 @@ class ShipTest(unittest.TestCase):
         chr_[ship.NAMES + 0x400:ship.NAMES + 0x420] = bytes(range(32))
         with self.assertRaises(ValueError):
             ship.scene(dataclasses.replace(rom, chr=bytes(chr_)))
+
+
+class EndingTest(unittest.TestCase):
+    SIZES = dict(zip(range(14), (1, 2, 1, 4, 2, 7, 6, 5, 2, 2, 1, 4, 3, 2)))
+
+    def setUp(self):
+        self.rom = fixture.build()
+        self.assets = ending.ending(self.rom)
+        number, *at = struct.unpack_from(ending.HEADER, self.assets[0])
+        self.parts = [self.assets[number][a:b] for a, b in zip(at, at[1:] + [None])]
+        self.commands, script = [], self.parts[0]
+        while script:
+            size = self.SIZES[script[0]]
+            self.commands.append(script[:size])
+            script = script[size:]
+
+    def arguments(self, code):
+        return [command[1:] for command in self.commands if command[0] == code]
+
+    def block(self, place, size):
+        at = place[1] | place[2] << 8
+        return self.assets[place[0]][at:at + size]
+
+    def changed(self, before, after):
+        """The ROM with a part of the script replaced."""
+        self.assertEqual(finale.script().count(before), 1)
+        prg = bytearray(self.rom.prg)
+        at = ending.SCRIPT + finale.script().index(before)
+        prg[at:at + len(before)] = after
+        return dataclasses.replace(self.rom, prg=bytes(prg))
+
+    def test_script(self):
+        codes = [command[0] for command in self.commands]
+        self.assertEqual(codes[-1], ending.DO_END)
+        self.assertEqual(codes.count(ending.DO_HIDE), 3)
+        self.assertEqual(self.arguments(ending.DO_SONG), [bytes([finale.SONG])])
+        self.assertEqual(self.arguments(ending.DO_REPEAT), [bytes([5])])
+        # The source needs longer to draw a picture than words.
+        waits = [command[1] for command in self.commands if command[0] == ending.DO_WAIT]
+        self.assertEqual(waits[:4], [20, 10 + ending.DRAWING, 60, 100])
+        self.assertEqual(waits[4], ending.CLEARING + ending.DRAWING_WORDS)
+
+    def test_pictures(self):
+        pages = [self.block(place, 4 + 2 * 320) for place in self.arguments(ending.DO_PAGE)]
+        self.assertEqual(pages[0][:4], bytes((0x20, 0x22, 0x24, 0x25)))
+        cells, flags = pages[0][4:324], pages[0][324:]
+        self.assertEqual((cells[:4], cells[20:24]), (finale.CELLS[:4], finale.CELLS[4:]))
+        self.assertEqual(flags[:4], bytes((8, 8, 9, 9)))
+        # The large figure is part of the picture, with colours of its own.
+        x, y = finale.LARGE_AT
+        inside = [cells[(y + i) * 20 + x:][:4] for i in range(3)]
+        self.assertGreaterEqual(min(map(min, inside)), ending.FREE_TILE)
+        self.assertEqual({f for i in range(3) for f in flags[(y + i) * 20 + x:][:4]}, {12})
+        self.assertEqual(cells[y * 20 + x + 4], 0)
+        colours = self.parts[2][4 * 8:5 * 8]
+        self.assertEqual(colours[:4], gfx.nes_palettes_to_gbc((0x0F, 0x28, 0x0F, 0x0F))[:4])
+        self.assertEqual(self.arguments(ending.DO_LOAD)[1][:3], bytes((1, ending.FREE_TILE, 12)))
+
+        # Words are two columns and rows from where the source asks for them.
+        cells = pages[1][4:324]
+        at = (8 + 2 - ending.TOP) * 20 + 6 + 2 - ending.LEFT
+        self.assertEqual(cells[at:at + 9], bytes(map(text.tile, "By nobody")))
+        self.assertEqual(self.arguments(ending.DO_NAME), [bytes((1, 8))])
+
+    def test_figures(self):
+        places = self.arguments(ending.DO_PLACE)
+        self.assertEqual([struct.unpack("<BhB", p[:4]) for p in places],
+                         [(0, 32, 89), (0, 32, 89), (1, 88, 89), (2, -88, 128)])
+        poses = [self.parts[1][i:i + 25] for i in range(0, len(self.parts[1]), 25)]
+        self.assertEqual(poses[places[0][4]][:1], b"\2")  # 16x16 pixels
+        moves = self.arguments(ending.DO_MOVE)
+        self.assertEqual([m[2:] for m in moves], [b"\1\0", b"\2\0"])
+        self.assertNotEqual(poses[moves[0][1]], poses[places[0][4]])
+
+    def test_halves_with_other_colours(self):
+        prg = bytearray(self.rom.prg)
+        prg[world.SPRITES + finale.POSES - 0x8000 + 3] = 0x10  # one of the lower two
+        made = ending.Compiler(dataclasses.replace(self.rom, prg=bytes(prg)))
+        count, *sprites = struct.unpack("<B6I", made.poses[0])
+        self.assertEqual(count, 3)
+        sprites = sorted(struct.pack("<I", sprite)[:4] for sprite in sprites[:count])
+        self.assertEqual(sorted((s[0], s[1], s[3] & 7) for s in sprites),
+                         [(0, 8, 1), (0, 256 - 12, 0), (8, 0, 0)])  # each ends or starts there
+
+    def test_texts(self):
+        texts, page = self.parts[3], self.arguments(ending.DO_TEXT)[0]
+        self.assertEqual(page, bytes((2, 0, 0)))
+        parts = texts.split(b"\0")
+        lines = [line for part in parts[:2] for line in part[1:].split(b"\1")]
+        self.assertEqual(lines[0], bytes(map(text.tile, "Here is ")) + b"\2")
+        self.assertLessEqual(max(map(len, lines)), 20)
+        shown = [part[0] * 2 for part in parts[:2]]
+        self.assertAlmostEqual(sum(shown), 160, delta=4)
+        self.assertGreater(min(shown), 60)
+        self.assertEqual(parts[2][0] * 2, ending.LAST_TEXT)
+
+    def test_what_it_cannot_do(self):
+        loop = bytes((ending.REPEAT, 5))
+        for before, after in (
+                (loop, bytes((0x60, 0))), (loop, bytes((ending.JUMP, 5))),
+                (bytes((ending.WAIT, 20, ending.AGAIN)), bytes((ending.REMOVE, 0, ending.AGAIN))),
+                (struct.pack("<BH", ending.TEXT, finale.LAST_TEXT),
+                 struct.pack("<BH", ending.TEXT, finale.LONG))):
+            with self.subTest(before), self.assertRaises(ValueError):
+                ending.ending(self.changed(before, after))
 
 
 class PackTest(unittest.TestCase):

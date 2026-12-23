@@ -16,9 +16,9 @@ MESSAGES = {TEXTS + number: [*tokens, *END] for number, tokens in {
     FELL: [TARGET, " falls."], RAN: [ACTOR, " leaves."], LEVEL: [ACTOR, " grows."],
     GAIN: ["Fight ", AMOUNT, "."], 0x79: [TARGET, " melts."]}.items()}
 
-BLOB, GIANT = 1, 2  # enemies
-BLOBS, ONE_GIANT, LAST = 1, 2, 3  # battles
-BLOB_NAME, GIANT_NAME = "Blob", "Giant"
+BLOB, GIANT, COWARD = 1, 2, 3  # enemies
+BLOBS, ONE_GIANT, LAST, EASY_LAST = range(1, 5)  # battles
+BLOB_NAME, GIANT_NAME, COWARD_NAME = "Blob", "Giant", "Coward"
 BLOB_EXPERIENCE, BLOB_MONEY, CHR_BANK, SONG = 2, 25, 5, 3
 SHAPE = [bytes(range(row * 4, row * 4 + 4)) for row in range(3)]
 GROWTH = 100, 6  # experience of level 1: 12 * 100 / 256; gain in fight
@@ -37,19 +37,21 @@ def put(prg):
         prg[at:at + len(value)] = bytes(map(text.tile, value))
         return 0x8000 + at
 
-    def enemy(number, name_at, hp, offense, speed, experience=0, money=0):
+    def enemy(number, name_at, hp, offense, speed, experience=0, money=0, action=1):
         struct.pack_into("<3B4H5B8B3H2B", prg, battle.ENEMIES + number * 32, 0, 0, 0,
                          hp | 1 << 12 | 1 << 10, 0, offense, 5, 1, speed, 1, 1, 1,
-                         *[1] * 8, name_at, experience, money, 0, CHR_BANK)
+                         *[action] * 8, name_at, experience, money, 0, CHR_BANK)
 
     enemy(BLOB, name(0xC00, BLOB_NAME), 8, 2, 5, BLOB_EXPERIENCE, BLOB_MONEY)
     enemy(GIANT, name(0xC10, GIANT_NAME), 900, 900, 200)
+    enemy(COWARD, name(0xC20, COWARD_NAME), 900, 1, 200, action=0x48)  # leaves
     nobody = battle.NOBODY, 0
     for number in range(battle.GROUP_COUNT):
         members = {BLOBS: ((BLOB, 1), nobody, (BLOB, 2), (BLOB, 0x83)),
                    ONE_GIANT: (nobody, (GIANT, 0), nobody, nobody),
-                   LAST: (nobody, (GIANT, 0), nobody, nobody)}.get(number, (nobody,) * 4)
-        kind = 5 if number == LAST else 0
+                   LAST: (nobody, (GIANT, 0), nobody, nobody),
+                   EASY_LAST: (nobody, (COWARD, 0), nobody, nobody)}.get(number, (nobody,) * 4)
+        kind = 5 if number in (LAST, EASY_LAST) else 0
         at = battle.GROUPS + number * 10
         prg[at:at + 10] = bytes((*sum(members, ()), kind << 5 | 1, SONG << 4 | 1))
     prg[battle.POSITIONS + 4:battle.POSITIONS + 8] = bytes((20, 12, 4, 26))
@@ -84,13 +86,21 @@ def put(prg):
 
 # What rises before the last battle: frames and what happens. 56 lines in all.
 RISE = bytes((8, 0, 128, 0x80, 32, 0x82, 32, 0x81, 32, 0x80, 0))
+# After it: down again by 40 lines while it shakes, shaking on, then all the way up
+SINK = bytes((8, 0, 128, 0xC0, 32, 0xC4, 0))
+SHAKE = bytes((16, 0x04, 0))
+RUSH = bytes((32, 0xA0, 32, 0xA0, 200, 0xA0, 0))
+SHIP_ROWS = 90
+RISEN = 6
 RISE_FIRST = 5  # * 16 is the first line on screen
 FULL, EDGE, STONE = 1, 2, 3  # tiles
 
 
 def put_ship(prg, chr_):
     prg[ship.FADE], prg[ship.FIRST] = 0x28, RISE_FIRST
-    prg[ship.SCRIPT:ship.SCRIPT + len(RISE)] = RISE
+    prg[ship.FIRST_AFTER] = RISE_FIRST + RISEN // 2
+    scripts = RISE + SINK + SHAKE + RUSH
+    prg[ship.SCRIPTS:ship.SCRIPTS + len(scripts)] = scripts
     prg[ship.FLASHES:ship.FLASHES + 4] = bytes((0x0F, 0x16, 0x30, 0x12))
     prg[ship.PALETTES:ship.PALETTES + 16] = bytes((0x0F, 0x12, 0x30, 0x10)) * 4
     for tile, pattern in enumerate((bytes(16), b"\xff" * 16, b"\xff" * 8 + bytes(8))):
@@ -118,9 +128,10 @@ def peaceful(rom):
     return dataclasses.replace(rom, prg=bytes(prg))
 
 
-def with_statue(rom, number):
-    """The ROM with a statue that starts a battle, then states a number."""
+def with_statue(rom, number, first=b""):
+    """The ROM with a statue that starts a battle, then states a number. It can do
+    something else first."""
     prg, statue = bytearray(rom.prg), 0x20140
-    script = bytes((0x0A, 14, 0x44, number, 0x57, 0x08, 7, 0, 0x00))
+    script = bytes((0x0A, 14 + len(first), *first, 0x44, number, 0x57, 0x08, 7, 0, 0x00))
     prg[statue + 6:statue + 6 + len(script)] = script
     return dataclasses.replace(rom, prg=bytes(prg))

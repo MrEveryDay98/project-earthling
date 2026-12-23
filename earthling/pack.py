@@ -8,7 +8,7 @@ import struct
 
 BANK = 0x4000
 PACK_BANK = 16
-CODE_BANKS = 0, 2, 4, 6, 8, 10  # "#pragma bank" in the engine
+CODE_BANKS = 0, 2, 4, 6, 8, 10, 12  # "#pragma bank" in the engine
 VERSION = 1
 MAX_ENTRIES = 255
 
