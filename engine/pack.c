@@ -76,7 +76,6 @@ void pack_load_chr(uint8_t id) {
 void pack_load_chr_bank(uint8_t bank, uint8_t page) {
     asset_t chr;
     uint16_t source;
-    uint8_t line, fits;
     if (!pack_find(ASSET_CHR, bank >> 2, &chr)) return;
     pack_map(&chr);
     source = (uint16_t)chr.data + ((uint16_t)(bank & 3) << 10);
@@ -85,16 +84,6 @@ void pack_load_chr_bank(uint8_t bank, uint8_t page) {
     HDMA2_REG = (uint8_t)source;
     HDMA3_REG = page;
     HDMA4_REG = 0;
-    // 64 tiles by general-purpose DMA take half of the vertical blank. An
-    // interrupt may have used up the first half, so then wait for the next.
-    while (1) {
-        CRITICAL {
-            line = LY_REG;
-            fits = !(LCDC_REG & LCDCF_ON) || (line >= 144 && line < 148);
-            if (fits) HDMA5_REG = 63;
-        }
-        if (fits) break;
-        vsync();
-    }
+    HDMA5_REG = 63; // general-purpose DMA, 64 tiles
     VBK_REG = VBK_BANK_0;
 }

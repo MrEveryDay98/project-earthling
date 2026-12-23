@@ -58,7 +58,7 @@ uint8_t pack_byte(const asset_t *asset, uint16_t offset);
 void pack_map(const asset_t *asset);
 void pack_load_chr(uint8_t id); // 256 tiles into VRAM bank 1; safe in banked code
 // Copies one 64-tile NES CHR bank to VRAM bank 1 at address (page << 8). With the
-// display on, waits for the next vertical blank with enough time left.
+// display on, call it right after vsync(): the DMA fits inside vertical blank.
 void pack_load_chr_bank(uint8_t bank, uint8_t page);
 
 #endif

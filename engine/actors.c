@@ -21,7 +21,7 @@ static uint8_t count;
 static uint8_t timer;
 static uint8_t used; // hardware sprites filled so far
 
-void actors_load(uint8_t list) {
+void actors_load(uint8_t list, uint8_t display_on) {
     asset_t asset;
     const actor_record_t *record;
     actor_t *actor;
@@ -50,7 +50,9 @@ void actors_load(uint8_t list) {
     actors_refresh();
     for (i = 0; i != 2; i++) { // sprite tiles 0-127 and 128-255 of VRAM bank 1
         if (!bank[i]) continue;
+        if (display_on) vsync();
         pack_load_chr_bank(bank[i], i ? 0x88 : 0x80);
+        if (display_on) vsync();
         pack_load_chr_bank(bank[i] + 1, i ? 0x8C : 0x84);
     }
     initrand(DIV_REG);

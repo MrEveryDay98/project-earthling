@@ -148,12 +148,13 @@ static void enter_sector(uint8_t force) {
     for (i = 0; i != 2; i++) {
         if (force || next.chr[i] != current.chr[i]) {
             pack_find(ASSET_TILESET, next.chr[i], &tilesets[i]);
+            if (!force) vsync();
             pack_load_chr_bank(next.chr[i], i ? 0x94 : 0x90);
         }
     }
     if (force || next.objects != current.objects) {
         if (!pack_find(ASSET_DOORS, next.objects, &doors)) doors.data = 0;
-        actors_load(next.objects);
+        actors_load(next.objects, !force);
     }
     if (force && pack_find(ASSET_AREA, 0, &area)) {
         pack_map(&area);

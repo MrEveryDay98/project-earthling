@@ -164,9 +164,9 @@ Not decoded here.
 | NES | Game Boy | notes |
 |---|---|---|
 | pulse 1, 2 | channels 1, 2 | Same duty bits, same 16 volumes |
-| triangle | channel 3 | A 32-step triangle in wave RAM. Except for samples it never stops; NR32 mutes it, so notes join up as on the NES |
+| triangle | channel 3 | A 32-step triangle in wave RAM. It never stops; NR32 mutes it, so notes join up as on the NES |
 | noise | channel 4 | Each hit is converted once, to volumes and clocks per frame |
-| samples | channel 3 | Played from the ROM's own data with the bass mixed in, see below |
+| samples | channel 4 | Imitated with noise, see below |
 
 One conversion serves channels 1-3:
 
@@ -191,26 +191,26 @@ interrupt while the display is off. While it is on, VBlank reloads the timer to 
 1.4 ms later, so songs run at 59.7 Hz (NES: 60.1) and never delay work that has to be
 done during VBlank. Turning the display on can shift one frame of music by up to 13 ms.
 
-### Samples
+### Imitated samples
 
-`songs.py` decodes the two samples and resamples them to 8192 Hz. That is enough:
-less than 1% of their energy is above 2 kHz. During a sample, channel 3 plays 32
-samples at a time from wave RAM. A timer interrupt per block turns the channel off for
-about 40 microseconds, copies in the next block and restarts it. The timer counts at
-8192 Hz too, so 32 counts are exactly one block.
+Both samples are low drum sounds: most of the first one's energy is near 110 Hz, the
+second one's near 170 Hz. Noise clocked slowly enough to be that low has another
+property that matters: every restart resets the noise generator, so a hit always starts
+with the same few long pulses.
 
-Taking channel 3 from the bass for so long would silence a median of 16% of the bass
-in the songs that have both, and 47% in song 23. So each block is the sample plus the
-current bass note, computed one block ahead. Afterwards the bass goes on from the same
-place in its cycle. A bend stands still for as long as the sample lasts.
+The settings come from a search over the clocks, both noise widths and the volume in
+each frame. It compared a model of the result with the decoded sample, mixed with the
+hit's own noise as on the NES, in 40 frequency bands every 4 ms, with loudness
+compressed and low frequencies weighted as the ear does (B-weighting). They are in
+`_SAMPLES` in `songs.py`, as NR42 and NR43 for each frame:
 
-The NES plays the samples about four times as loud as channel 3 can. They are
-amplified 2.5 times and clipped, which gets back some of the loudness by flattening
-the first few swings.
+| sample | frame 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| 1 | `F8 6F` | `A8 57` | | |
+| 2 | `F8 5F` | clock `7D`, no restart | `88 64` | `38 36` |
 
-While a sample plays, the music's own work follows the first block that starts at least
-1.4 ms after VBlank does, so notes can be up to 4 ms late. Mixing takes 0.6 ms and is
-put off if it would run into VBlank.
+If the hit also has audible noise, the noise gets frame 3 and what follows the sample.
+The samples are louder than channel 4 can be.
 
 ### Pack format
 
@@ -225,18 +225,12 @@ are little-endian.
 | `$4088` | pointer to the songs: four stream pointers each |
 | `$408A` | 72 frequencies, by note |
 | `$411A` | 32 pointers to drum hits |
-| `$415A` | 72 steps of the bass's cycle per sample, by note |
-| `$41EA` | blocks in each sample |
-| `$4200` | the triangle in 256 steps, in quarters of a volume level |
-| `$4300` | clipping: mixed value to volume level |
-| `$4400` | the samples: signed, in quarters of a volume level |
 
 Instruments are 6 bytes: duty (triangle: frames each note sounds, 0 = from the length
 table), first volume, pointer to an envelope, pointer to a table of bends by note. An
 envelope is a list of NRx2 values, one per frame, ending with 0. A bend is a list of
 signed values for the frequency, one per frame; `80 n` goes back `n` bytes. A drum hit
-is a sample number or 0, then a list of frames, NR42 (0: no restart) and NR43 for the
-noise, ending with 0 frames.
+is a list of frames, NR42 (0: no restart) and NR43, ending with 0 frames.
 
 | stream byte | meaning |
 |---|---|
@@ -269,7 +263,4 @@ effect priorities. Not established: what `$6707` counts (probably the party).
 The Game Boy player was compared with the same prediction for all 52 songs, through
 two repeats or to the end: every note starts on the predicted frame, volumes and
 triangle gates agree on every frame, and every frequency is the nearest possible one.
-After samples moved to channel 3, the state of all
-channels was compared again, for 25 seconds of each song: no note moved to another frame.
-Blocks written to wave RAM match a separate calculation. None of this has been tried on
-a real Game Boy.
+Nobody has yet judged by ear how it sounds, least of all the imitated samples.

@@ -104,13 +104,7 @@ ENVELOPE = (8, 6, 5, 4)  # then the instrument's level
 BEND = (0, 1, 1, 2, 1, 0, -1, -1, -2, -1)
 
 
-# Delta samples: a wave of 128 bits up, 128 down. The drum uses the first of two.
-SAMPLE = (b"\xff" * 16 + b"\0" * 16) * 3
-
-
 def put_music(prg):
-    prg[0x3C000:0x3C000 + len(SAMPLE)] = SAMPLE
-    prg[0x3C080:0x3C080 + len(SAMPLE)] = SAMPLE
     def put(address, data, bank=0x1C):
         at = (bank if address < 0xA000 else 0x1D) * 0x2000 + address % 0x2000
         prg[at:at + len(data)] = data
