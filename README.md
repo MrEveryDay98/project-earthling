@@ -72,7 +72,7 @@ new-game state, and doors the story locks are always open.
   decode the ROM, `items.py`, `party.py`, `actors.py` and `songs.py`
   prepare items, characters, map objects and songs, `dialogue.py` re-wraps the script, `convert.py` lists the
   assets, `pack.py` links them behind the engine.
-- `engine/`: the GBDK engine. Code is in banks 0 and 2; assets start at bank 4.
+- `engine/`: the GBDK engine. Code is in banks 0, 2, 4 and 6; assets start at bank 8.
 - `docs/`: the source ROM's data formats.
 
 ## Tests

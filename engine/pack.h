@@ -3,7 +3,7 @@
 #define PACK_H
 #include <gb/gb.h>
 
-#define PACK_BANK 4
+#define PACK_BANK 8
 #define PACK_VERSION 1
 
 // First and last lines of functions that map banks but may be called from

@@ -7,8 +7,8 @@ Keep in sync with engine/pack.h.
 import struct
 
 BANK = 0x4000
-PACK_BANK = 4
-CODE_BANK = 2  # besides bank 0; "#pragma bank" in the engine
+PACK_BANK = 8
+CODE_BANKS = 0, 2, 4, 6  # "#pragma bank" in the engine
 VERSION = 1
 MAX_ENTRIES = 255
 
@@ -48,9 +48,9 @@ def link(engine, pack):
     """Append a pack to the engine image and repair the cartridge header."""
     if len(engine) != PACK_BANK * BANK:
         raise ValueError(f"engine must be exactly {PACK_BANK} banks")
-    # Code lives in banks 0 and 2. Either one overflowing shows up in the next.
-    for bank, neighbour in ((0, 1), (CODE_BANK, CODE_BANK + 1)):
-        if len(set(engine[neighbour * BANK:(neighbour + 1) * BANK])) != 1:
+    # Every other bank stays empty, so that code overflowing into it shows.
+    for bank in CODE_BANKS:
+        if len(set(engine[(bank + 1) * BANK:(bank + 2) * BANK])) != 1:
             raise ValueError(f"engine code overflowed bank {bank}")
     rom = bytearray(engine + pack)
     size, code = 0x8000, 0
