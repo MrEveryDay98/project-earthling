@@ -107,8 +107,10 @@ run the way the player faces.
 
 ## In the port
 
-START opens the menu (`engine/command.c`). Talking and checking stay on A. The state
-page shows PSI on further pages with A, and other members with left and right.
+START opens the menu (`engine/command.c`). A talks, and
+checks what does not answer. A few things that answer have to be checked as well, two
+of them to finish the game; for these the menu has Check. The state page shows PSI on
+further pages with A, and other members with left and right.
 
 - 26: steps sideways at full speed take two frames instead of one, so all of it can take
   a second longer. With soft flashes the picture neither turns grey nor shakes.

@@ -366,7 +366,7 @@ class EngineTest(unittest.TestCase):
             fixture.SOUP, fixture.STICK, fixture.CLUB, fixture.WHISTLE, fixture.FEATHER)).gb
         cursor = text.char(0xFF)
         self.answer(gb, "left")
-        self.assertEqual(self.answer(gb, "start"), [cursor + "Goods", " PSI", " State", ""])
+        self.assertEqual(self.answer(gb, "start"), [cursor + "Goods", " PSI", " State", " Check"])
         self.assertEqual(self.rows(gb, 7, 1), [" Name      15   5"])
         self.answer(gb, "a")
         self.assertEqual(self.rows(gb, 1, 8), [
@@ -422,6 +422,18 @@ class EngineTest(unittest.TestCase):
         x, y = fixture.FEATHER_TO
         self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]),
                          ((x * 16 - 80) & 255, (y * 16 - 72) & 255))
+
+    def test_checking(self):
+        x, y = fixture.STATUE
+        gb = self.start(fixture.build(), actors=True, start=(x + 1, y)).gb
+        self.answer(gb, "left")
+        self.assertEqual(self.answer(gb, "a")[0], "Hi Name!")  # it answers, so no check
+        self.assertIsNone(self.answer(gb, "b", "a"))
+        menu = "start", "down", "down", "down", "a"
+        self.assertEqual(self.answer(gb, *menu)[0], "Oh well.")
+        self.answer(gb, "a")
+        self.answer(gb, "up")
+        self.assertEqual(self.answer(gb, *menu)[0], "All is well.")
 
     def keyboard(self, gb, word, rows=len(fixture.LETTERS)):
         """Types a word, starting with the cursor on the first letter, and goes back there."""
@@ -1344,17 +1356,19 @@ class EngineTest(unittest.TestCase):
         return frames - still
 
     def test_defeat(self):
-        rom = fights.with_statue(fixture.build(), fights.ONE_GIANT)
-        gb = self.start(rom, actors=True).gb
-        self.answer(gb, "left")
-        gb.button("a", 4)
-        self.battle(gb)
-        seen = self.battle(gb, "a", "a")
-        self.assertIn("Giant hits.", seen)
-        self.assertIn("Too bad.", seen)
-        gb.tick(60, False)
-        x, y = fights.DEFEAT
-        self.assertAt(gb, (x, y - 1))  # a step ahead of where it sends the party
+        for first in (b"", b"\x3E\x00\x87"):  # also after a path that holds the player
+            rom = fights.with_statue(fixture.build(), fights.ONE_GIANT, first)
+            gb = self.start(rom, actors=True).gb
+            self.answer(gb, "left")
+            gb.button("a", 4)
+            gb.tick(9 * 16 if first else 0, False)
+            self.battle(gb)
+            seen = self.battle(gb, "a", "a")
+            self.assertIn("Giant hits.", seen)
+            self.assertIn("Too bad.", seen)
+            gb.tick(60, False)
+            x, y = fights.DEFEAT
+            self.assertAt(gb, (x, y - 1))  # a step ahead of where it sends the party
 
     def test_random_battles(self):
         machine = self.start(fights.dangerous(fixture.build()))

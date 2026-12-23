@@ -499,6 +499,7 @@ uint8_t script_run(uint8_t number, uint8_t event, uint8_t player_facing) BANKED 
         resume = 0;
         if (lost) { // The party is elsewhere. A step ahead sets off what follows.
             finish();
+            motion_run(); // The path that led here no longer holds the player.
             motion_step(PLAYER.r.facing);
             return 1;
         }

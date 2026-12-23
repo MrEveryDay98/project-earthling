@@ -45,7 +45,7 @@ Other commands: `inspect ROM` describes a dump and prints its hash;
 | A | Talk, check or open; confirm a choice; dismiss a message |
 | B | Answer no; hold to print messages faster |
 | Left/Right | Pick an answer |
-| Start | Open the command menu; finish a name; skip the intro |
+| Start | Open the command menu (its Check examines what also talks); finish a name; skip the intro |
 | Select | Toggle the debug tile viewer (Left/Right: page, A: palette) |
 
 ## Status

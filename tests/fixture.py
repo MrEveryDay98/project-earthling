@@ -118,6 +118,7 @@ MESSAGES = {
     901: [BULLET + "Testing the window", (text.LINE,), " with a long line here",
           (text.LINE,), " and here.", (text.LINE,), (text.PAUSE,),
           BULLET + "Page two.", (text.LINE,), (text.END,)],
+    903: [BULLET + "All is well.", (text.LINE,), (text.END,)],
     5: [BULLET + "Hi ", (text.STRING, 0x7478), "!", (text.LINE,), (text.END,)],
     6: [(text.MOVE, 3, 4), "Credits", (text.LINE,), (text.END,)],
     7: [BULLET + "I count ", (text.NUMBER, 0x2A, 2, 0), ".", (text.LINE,), (text.END,)],

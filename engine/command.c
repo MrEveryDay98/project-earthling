@@ -78,6 +78,7 @@ enum {
 };
 
 enum {
+    MESSAGE_NO_PROBLEM = 903,
     MESSAGE_USED = 910,
     MESSAGE_CANNOT_USE,
     MESSAGE_CANNOT_DO,
@@ -256,7 +257,7 @@ static uint8_t needs_target(void) {
         || (action >= ACT_HEAL_30 && action <= ACT_REVIVE);
 }
 
-enum { DO_NOTHING, DO_USE, DO_EAT, DO_GIVE, DO_DROP, DO_LOOK };
+enum { DO_NOTHING, DO_USE, DO_EAT, DO_GIVE, DO_DROP, DO_LOOK, DO_CHECK };
 
 static const char *const verbs[] = {"Use", "Eat", "Give", "Drop", "Look"};
 
@@ -735,7 +736,15 @@ static void drop(void) {
     say(user, able(user) ? MESSAGE_DROPPED : MESSAGE_LEADER_DROPPED);
 }
 
-static const char *const commands[] = {"Goods", "PSI", "State"};
+// The A button only does this for things that do not answer.
+static void check(void) {
+    uint8_t ahead = world_ahead(ACTOR_TALKS | ACTOR_GIFT);
+    if (ahead && (actor_get(ahead)->r.flags & ACTOR_GIFT)) script_open_gift(ahead);
+    else if (!ahead || !script_run(ahead, EVENT_CHECK, PLAYER.r.facing))
+        dialogue_show(MESSAGE_NO_PROBLEM);
+}
+
+static const char *const commands[] = {"Goods", "PSI", "State", "Check"};
 
 void command_menu(void) BANKED {
     uint8_t what, i = 0;
@@ -747,8 +756,8 @@ void command_menu(void) BANKED {
         menu_open(DIALOGUE_ROWS);
         titles(DIALOGUE_ROWS, "Command");
         resume = i;
-        for (i = 0; i != 3; i++) menu_write(menu_text[i] + 1, commands[i]);
-        i = pick_row(0, 3, 0);
+        for (i = 0; i != 4; i++) menu_write(menu_text[i] + 1, commands[i]);
+        i = pick_row(0, 4, 0);
         what = DO_NOTHING;
         resume = 0;
         if (i == 0) what = goods();
@@ -757,6 +766,7 @@ void command_menu(void) BANKED {
             party_state();
             menu_keep_open(DIALOGUE_ROWS);
         }
+        if (i == 3) what = DO_CHECK;
     } while (what == DO_NOTHING && i != MENU_CANCEL);
     menu_keep_open(0);
     dialogue_close();
@@ -772,6 +782,7 @@ void command_menu(void) BANKED {
             case DO_GIVE: give(); break;
             case DO_DROP: drop(); break;
             case DO_LOOK: dialogue_show(MESSAGE_LOOK + number); break;
+            case DO_CHECK: check(); break;
         }
         dialogue_close();
         actors_refresh();
