@@ -217,7 +217,7 @@ instruction chose.
 | 57 | 1 | save: sets the return point and selects experience to next level |
 | 58 | 1 | select the cash as the number |
 | 5A n | 2 | change the map's music |
-| 5B, 5C, 5D n | 2 | play a sound on 0x07F0, 0x07F1, 0x07F3 |
+| 5B, 5C, 5D n | 2 | play a noise, pulse or triangle sound, see [music-format.md](music-format.md) **[run]** |
 | 62 T | 2 | take the character's weapon off and keep it at 0x7680; T if there is none |
 | 63 T | 2 | select the kept item; T if there is none |
 | 65 T | 2 | T unless all eight bits at 0x761E are set |
@@ -225,7 +225,7 @@ instruction chose.
 | 5F | 1 | characters 1 and 2 learn to teleport |
 | 64 | 1 | the party dances on a stage, see below **[run]** |
 | 67 | 1 | darken the background: 0x10 less for each colour but number 14 |
-| 68 | 1 | show 0x34, 0x38 and 0x30 for a frame each, 20 times |
+| 68 | 1 | show 0x34, 0x38 and 0x30 for a frame each, 20 times, with noise 2 |
 | 69 | 1 | shake the picture sideways by 4 pixels, 16 times |
 | 6A | 1 | sparks, then something appears, see below **[run]** |
 | 56 | 1 | write the game to the slot in use; the scripts that save do 57 first |
@@ -305,11 +305,11 @@ the journey ends there. There are no objects during the ride.
 | n | Picture |
 |---|---|
 | 0 | fades out |
-| 1 | the same, with the sound of a door |
-| 2 | fades to white, with a sound |
-| 3 | flashes, then fades |
-| 4 | whirlpool, everything blue |
-| 5 | stars, everything blue, with a sound |
+| 1 | the same, with the sound of a door (noise 8) |
+| 2 | fades to white, with pulse 16 |
+| 3 | flashes with noise 2, then fades |
+| 4 | whirlpool, everything blue, with noise 9 |
+| 5 | stars, everything blue, with noise 3 |
 | 6 | fades out |
 | 7 | fades out; 90 frames of silence, full HP and PP for all who haven't fainted, song 20 for 216 frames or until B **[run]** |
 
@@ -342,7 +342,7 @@ After 3, 6 and 7 the party arrives behind each other, not on one place. **[run]*
 has the palette effects.
 These differ from the source:
 
-- 1F: shown in the window's border. 5B-5D: silent.
+- 1F: shown in the window's border.
 - 09, 37: B counts as "no" and "cancel".
 - 3C: silent, but for 7, which is complete. 4 and 5 only fade to blue.
 - The list of objects stays the same until paths and all vehicles but the train

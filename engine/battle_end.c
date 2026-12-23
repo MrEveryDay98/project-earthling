@@ -102,6 +102,7 @@ static void learn(character_t *who) {
         if (level >= who->level || (who->psi[i >> 3] & FLAG_BIT(i))) continue;
         if (battle_random() & 0xC0) continue;
         who->psi[i >> 3] |= FLAG_BIT(i);
+        sound_play(SOUND_LEARN);
         battle_say(MESSAGE_LEARNED);
     }
 }
@@ -127,6 +128,7 @@ static void find_drop(void) {
         if (j == BAG) continue;
         bag[j] = battle.item = battle.drop;
         battle.actor = i;
+        sound_play(SOUND_RECEIVE);
         battle_say(MESSAGE_FOUND);
         return;
     }

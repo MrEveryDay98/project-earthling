@@ -75,18 +75,18 @@ effect outside battle; travelling by PSI needs a run-up, which the D-pad steers.
 town map is shown at its full size; scroll it with the D-pad.
 
 All 52 songs are converted. The first room, doors, scripts and battles choose the
-song. The two drum samples are imitated with noise.
-
-Not working yet: sound effects.
+song. The two drum samples are imitated with noise. All sound effects are converted by
+running the original's sound driver, and play where the original plays them.
 
 ## Layout
 
 - `earthling/`: the converter. `world.py`, `objects.py`, `text.py` and `music.py`
   decode the ROM, `items.py`, `party.py`, `actors.py` and `songs.py` prepare items,
-  characters, map objects and songs, `dialogue.py` re-wraps the script, `battle.py`
-  decodes battles and `fights.py` prepares them, `title.py` prepares the screens
-  before the game and the town map, `ending.py` those after it, `convert.py` lists
-  the assets, `pack.py` links them behind the engine.
+  characters, map objects and songs, `sounds.py` and `cpu.py` the sound effects,
+  `dialogue.py` re-wraps the script, `battle.py` decodes battles and `fights.py`
+  prepares them, `title.py` prepares the screens before the game and the town map,
+  `ending.py` those after it, `convert.py` lists the assets, `pack.py` links them
+  behind the engine.
 - `engine/`: the GBDK engine. Code is in bank 0 and even banks up to 12; assets start at
   bank 16.
 - `docs/`: the source ROM's data formats.

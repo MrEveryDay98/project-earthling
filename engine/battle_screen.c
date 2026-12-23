@@ -322,6 +322,7 @@ void battle_show(uint8_t how) BANKED {
         RGB_BLACK, RGB_BLACK, 0, 0, 0, RGB(26, 4, 2), RGB(7, 7, 31), RGB(22, 27, 31), RGB(24, 24, 0), RGB(8, 30, 1)};
     palette_color_t colour = tones[how - SHOW_HIT];
     if (!fighters[battle.target].present) return;
+    battle_cue(battle.target >= FIRST_ENEMY ? CUE_HIT : CUE_STRUCK);
     if (battle.target >= FIRST_ENEMY) blink(battle.target - FIRST_ENEMY, colour);
     else if (how == SHOW_SWAY) shake(sway, 10, colour);
     else if (how == SHOW_LAST) shake(jolt, 4, colour);
@@ -341,14 +342,22 @@ void battle_sing(uint8_t turns) BANKED {
         }
     }
     backdrop(RGB_BLACK);
-    if (battle.kind == KIND_SONG) shake(jolt, 4, RGB_BLACK);
-    else battle_wait(56);
+    sound_play(SOUND_NOISE + 3);
+    if (battle.kind == KIND_SONG) {
+        battle_cue(CUE_STRUCK);
+        shake(jolt, 4, RGB_BLACK);
+    } else {
+        battle_wait(56);
+    }
 }
 
 void battle_rage(uint8_t times) BANKED {
     static const palette_color_t tones[4] = {
         RGB(0, 5, 20), RGB(2, 1, 25), RGB(8, 0, 25), RGB(13, 0, 18)};
-    while (times--) blink(0, tones[times]);
+    while (times--) {
+        battle_cue(CUE_HIT);
+        blink(0, tones[times]);
+    }
 }
 
 static const uint8_t arrow[16] = {0xFF, 0xFF, 0x7E, 0x7E, 0x3C, 0x3C, 0x18, 0x18};

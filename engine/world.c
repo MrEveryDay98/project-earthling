@@ -21,7 +21,6 @@
 #define WORLD_SIZE 1024 // metatiles per side
 #define REGIONS 8
 #define NONE 0xFF
-#define SOUND_DOOR (SOUND_NOISE + 8)
 #define DOOR_AUDIBLE 0x80
 #define DOOR_ANY_SIDE 4
 
@@ -344,6 +343,7 @@ uint8_t world_ahead(uint8_t flag) {
 static void talk(void) {
     uint8_t number = world_ahead(ACTOR_TALKS | ACTOR_GIFT);
     actor_t *actor;
+    sound_play(SOUND_PRESS);
     if (number) {
         actor = actor_get(number);
         if (actor->r.flags & ACTOR_GIFT) {

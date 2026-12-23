@@ -20,4 +20,20 @@ void music_play(uint8_t number);
 // Starts at the next tick. Two of the same kind before that: the last one wins.
 void sound_play(uint8_t sound);
 
+// Those that the engine starts by itself; scripts and battles have more.
+enum {
+    SOUND_FLASH = SOUND_NOISE + 2,
+    SOUND_BEATEN = SOUND_NOISE + 6,
+    SOUND_QUAKE = SOUND_NOISE + 7,
+    SOUND_DOOR = SOUND_NOISE + 8,
+    SOUND_EQUIP = SOUND_TRIANGLE + 4,
+    SOUND_PRESS = SOUND_PULSE + 5, // a button that a menu takes
+    SOUND_RECEIVE = SOUND_PULSE + 6,
+    SOUND_HEAL = SOUND_PULSE + 7,
+    SOUND_LEARN = SOUND_PULSE + 9,
+    SOUND_OPEN = SOUND_PULSE + 10, // a present
+    SOUND_MOVE = SOUND_PULSE + 13, // the cursor
+    SOUND_LETTER = SOUND_PULSE + 14
+};
+
 #endif

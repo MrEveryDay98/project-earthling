@@ -221,6 +221,7 @@ void script_open_gift(uint8_t number) BANKED {
         actor->walk_frame = 1; // the open picture
         actors_redraw();
         dialogue_show(MESSAGE_GIFT_OPENED);
+        sound_play(SOUND_OPEN);
         script_select(actor->r.start);
         if (item != NO_ITEM) {
             dialogue_show(MESSAGE_GIFT_CONTENTS);
@@ -233,6 +234,7 @@ void script_open_gift(uint8_t number) BANKED {
         state.gift_flags[(uint8_t)(flag >> 3)] |= FLAG_BIT(flag);
         if (item != NO_ITEM) {
             dialogue_show(MESSAGE_GIFT_TAKEN);
+            sound_play(SOUND_RECEIVE);
             finish();
             return;
         }
@@ -279,10 +281,12 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
                 else for (; a; a--) vsync();
                 continue;
             case 0x05: case 0x06: // presence, see actors_refresh()
-            case 0x5B: case 0x5C: case 0x5D: // sound effects
                 pc++;
                 continue;
             case 0x5A: world_music(next()); continue;
+            case 0x5B: sound_play(SOUND_NOISE + next()); continue;
+            case 0x5C: sound_play(SOUND_PULSE + next()); continue;
+            case 0x5D: sound_play(SOUND_TRIANGLE + next()); continue;
             case 0x1F: dialogue_show_cash(); continue;
             case 0x17: a = next(); state.story[a & 3] = next(); continue;
             case 0x08: script_target = member; dialogue_show(next16()); continue;

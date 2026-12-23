@@ -24,9 +24,13 @@ SHAPE = [bytes(range(row * 4, row * 4 + 4)) for row in range(3)]
 GROWTH = 100, 6  # experience of level 1: 12 * 100 / 256; gain in fight
 NEXT_LEVEL = 36 * 100 // 256
 DEFEAT = (330, 420)
+# Sound cues of the engine and one of the script below
+ATTACK, HIT, HEAVY, STRUCK, FAINT = 1, 2, 3, 16, 21
+CUES = {ATTACK: (1, 11), HIT: (0, 3), HEAVY: (3, 2), STRUCK: (1, 12), FAINT: (2, 3)}
+CUE_WAIT = 8
 SLOT = battle.ACTIONS + 0x115 - battle.BATTLE + 0x8000  # room for scripts
 SCRIPTS = {
-    0x01: bytes((0x51, 0x68, HITS, 0x17, 0x60, 0, 0x40, 0x06, 0)),
+    0x01: bytes((0x51, 0x66, 0, 0x68, HITS, 0x69, HEAVY, 0x17, 0x60, 0, 0x40, 0x06, 0)),
     0x48: bytes((0x68, RAN, 0x54, 0x11, 0)),
     0x5E: bytes((0x68, APPEARS, 0)),
 }
@@ -72,6 +76,9 @@ def put(prg):
         struct.pack_into("<H", prg, battle.ACTIONS + action * 2, at if script else SLOT)
         prg[battle.BATTLE + at - 0x8000:battle.BATTLE + at - 0x8000 + len(script)] = script
         at += len(script)
+    cues = battle.ACTIONS + 0x9EE9 - 0x97FB
+    for cue in range(22):
+        prg[cues + cue * 4:cues + cue * 4 + 4] = bytes((*CUES.get(cue, (1, 1)), CUE_WAIT, 0))
     prg[battle.ACTION_TARGETS] = battle.OPPONENT << 4  # of action 1
     for number in range(battle.MESSAGE_COUNT):
         used = TEXTS + number in MESSAGES

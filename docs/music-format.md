@@ -152,10 +152,43 @@ Both use `$4010` = `0x0E` (72 CPU cycles per bit, about 24.9 kHz), so they last
 
 ## Sound effects
 
-Effects are code, not data. Requests go to `$07F0` (noise), `$07F1` (pulse 1),
-`$07F3` (triangle) and `$07F4` (both pulses). While one plays, the music keeps
-advancing silently on that channel. A two-pulse effect blocks pulse 1 effects.
-Not decoded here.
+Effects are code, not data. A number written to a request byte starts one. The driver
+handles the kinds in this order and clears the requests in every frame, so of two
+requests of one kind in a frame the last one counts.
+
+| request | playing | channels | numbers |
+|---|---|---|---|
+| `$07F0` | `$07F8` | noise | 1-10 |
+| `$07F4` | `$07FC` | pulse 1 and 2 | 1-3 |
+| `$07F3` | `$07FB` | triangle | 1-4 |
+| `$07F1` | `$07F9` | pulse 1 | 1-18; 17 is silent |
+
+While one plays, the music keeps advancing silently on that channel. A new effect
+replaces the one of its kind, with two exceptions. An effect on both pulses blocks those
+on pulse 1. Pulse 7 (healing) is not replaced by 5 or 14: such a request holds it up for
+a frame. Some effects take pitches from the random number at `$BB`, so they sound
+different each time.
+
+What they are used for:
+
+| effect | when |
+|---|---|
+| pulse 5 | a button that a menu or a full window takes |
+| pulse 6 | something received |
+| pulse 7 | healed or cured outside battle |
+| pulse 9 | a PSI learned |
+| pulse 10 | a present opens |
+| pulse 13 | the cursor has moved |
+| pulse 14 | every second letter |
+| pulse 16 | leaving a map to white |
+| triangle 4 | something put on |
+| noise 2 | a flash |
+| noise 6 | an enemy is beaten |
+| noise 7 | the ground shakes |
+| noise 8 | a door |
+
+Closing a window after its last text is silent. If a name is refused, pulse 5 comes 15
+times. For battles see `battle-format.md`, for scripts `objects-format.md`.
 
 ## On the Game Boy
 
@@ -212,6 +245,48 @@ compressed and low frequencies weighted as the ear does (B-weighting). They are 
 If the hit also has audible noise, the noise gets frame 3 and what follows the sample.
 The samples are louder than channel 4 can be.
 
+### Converted effects
+
+`earthling/sounds.py` runs the source game's own sound driver on `earthling/cpu.py`, a
+small 6502 interpreter, once for each effect. What it writes goes to a model of the
+NES's channels: length counters, fades, sweeps and the triangle's linear counter. The
+model's volumes and pitches become the engine's steps, in half frames, since many
+effects slide 120 times a second. An effect that depends on `$BB` is stored in 32
+versions, and the engine picks one.
+
+They are asset 32, which can lie anywhere in a bank: all words in it are distances from
+their own second byte.
+
+| offset | contents |
+|---|---|
+| 0 | a word for each effect, by `kind << 5 \| number`; 0 if there is none. Kinds: 0 noise, 1 both pulses, 2 triangle, 3 pulse 1 |
+| 256 | the effects and their steps |
+
+An effect is a list of: channel, versions - 1, and a word for each version. `FF` ends it.
+A step is 4 bytes; a 0 ends the list.
+
+| byte | meaning |
+|---|---|
+| 0 | half frames |
+| 1 | NRx2, or 0 to keep the volume |
+| 2 | NRx3 |
+| 3 | NRx4, with the pulse's duty in bits 4-3 |
+
+`sound_play()` in `music.c` only notes a request; 0 does nothing. The timer interrupt
+starts effects by the rules above. While one plays, the interrupt comes twice per frame,
+and the music writes that channel's registers to a spare place in RAM. Then the music
+goes on there with its present note.
+
+What differs from the source:
+
+- The Game Boy's lowest pulse note is 64 Hz. If most of an effect is lower, all of it is
+  raised until it fits.
+- The noise channel has other pitches and a longer short pattern, so each uses the
+  nearest. Its volume changes only by restarting the channel or by the Game Boy's own
+  fades, so it is up to one step of 15 off.
+- The triangle is quieter relative to the pulses, as in the music.
+- B answers a yes/no question with no, and sounds like a button. The source ignores B.
+
 ### Pack format
 
 Each music asset fills a bank, so the pointers in it are plain addresses. All values
@@ -257,7 +332,10 @@ request bytes) also matched an NES emulator running the game, for songs 1-0x32
 over 400 frames each. Doors to 18 different songs, the first room and two enemy
 groups for each battle song were checked in the emulator.
 
-Read from the code but not run: script opcodes, sound effect priorities. Not established: what `$6707` counts (probably the party).
+When sounds are requested was logged in the source game and in the port, in menus,
+texts, gifts, scripts, the naming screen and battles, including the final one. Copying and
+erasing saved games were not compared. Not established: what `$6707` counts (probably the
+party).
 
 The Game Boy player was compared with the same prediction for all 52 songs, through
 two repeats or to the end: every note starts on the predicted frame, volumes and

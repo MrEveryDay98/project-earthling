@@ -104,6 +104,8 @@ extern battle_t battle;
 #define DATA_ACTIONS 8448 // at this address in the source game:
 #define ACTIONS_ADDRESS 0x97FB
 #define ACTION_TARGETS (0x9EC7 - ACTIONS_ADDRESS + DATA_ACTIONS)
+// What is heard at a cue: kind and number of the sound, frames to wait. 4 bytes each
+#define DATA_CUES (0x9EE9 - ACTIONS_ADDRESS + DATA_ACTIONS)
 
 typedef struct {
     struct {
@@ -132,6 +134,9 @@ uint8_t battle_target_kind(uint8_t action) BANKED;
 uint8_t battle_byte(uint16_t offset) BANKED; // of ASSET_BATTLE number 0
 void battle_prepare(uint8_t number) BANKED;
 void battle_earn(uint8_t slot, uint32_t experience) BANKED;
+#define CUE_HIT 2 // on an enemy
+#define CUE_STRUCK 16 // a member
+void battle_cue(uint8_t cue) BANKED;
 
 // battle_menu.c, bank 10
 // Asks what the actor should do. Returns 0 if the player wants to go back.

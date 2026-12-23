@@ -101,11 +101,22 @@ enum {
     MESSAGE_ENEMY = 0xFF // about the target
 };
 
+// The source game's numbers; action scripts have more.
+enum {
+    CUE_ATTACK = 1,
+    CUE_STORY_LOST = 4,
+    CUE_STRONGER = 9,
+    CUE_BETTER = 10,
+    CUE_ENEMY_ATTACK = 15,
+    CUE_FAINT = 21
+};
+
 fighter_t fighters[FIGHTERS];
 battle_t battle;
 static asset_t data;
 static uint16_t pc; // address in the source game
 static item_t used; // the last item or PSI read
+static uint8_t next_cue; // for when it has been named
 
 static fighter_t *actor(void) { return fighters + battle.actor; }
 static fighter_t *target(void) { return fighters + battle.target; }
@@ -118,6 +129,14 @@ static uint8_t byte(uint16_t offset) {
 
 uint8_t battle_byte(uint16_t offset) BANKED {
     return byte(offset);
+}
+
+void battle_cue(uint8_t cue) BANKED {
+    static const uint8_t kinds[] = {SOUND_NOISE, SOUND_PULSE, SOUND_TRIANGLE, SOUND_BOTH};
+    uint16_t at = DATA_CUES + (cue << 2);
+    if (!cue) return;
+    sound_play(kinds[byte(at) & 3] + byte(at + 1));
+    battle_wait(byte(at + 2));
 }
 
 static uint8_t roll(void) {
@@ -366,11 +385,15 @@ static void faint(uint8_t slot) {
     fighter_t *who = fighters + slot;
     who->hp = 0;
     who->condition = CONDITION_FAINTED;
-    if (slot < FIRST_ENEMY) return;
+    if (slot < FIRST_ENEMY) {
+        battle_cue(CUE_FAINT);
+        return;
+    }
     who->present = 0;
     battle.experience = (battle.experience + record_word(slot, ENEMY_EXPERIENCE)) & 0xFFFFFF;
     battle.money += record_word(slot, ENEMY_MONEY);
     if (record_byte(slot, ENEMY_ITEM)) battle.drop = record_byte(slot, ENEMY_ITEM);
+    sound_play(SOUND_BEATEN);
     battle_draw();
 }
 
@@ -462,6 +485,11 @@ static uint8_t overcomes(uint8_t guard) {
     return roll() < chance;
 }
 
+static void say_better(uint8_t message) {
+    battle_cue(CUE_BETTER);
+    say(message);
+}
+
 // Sets a bit, or reports that it was set already.
 static uint8_t set(uint8_t *bits, uint8_t bit, uint8_t message) {
     if (*bits & bit) {
@@ -469,6 +497,7 @@ static uint8_t set(uint8_t *bits, uint8_t bit, uint8_t message) {
         return 0;
     }
     *bits |= bit;
+    if (message == MESSAGE_SHIELDED || message == MESSAGE_REFLECTING) battle_cue(CUE_BETTER);
     say(message);
     return 1;
 }
@@ -479,6 +508,7 @@ static void clear(uint8_t *bits, uint8_t bit, uint8_t message) {
         return;
     }
     *bits &= ~bit;
+    battle_cue(message == MESSAGE_SHIELD_GONE ? CUE_HIT : CUE_BETTER);
     say(message);
 }
 
@@ -505,10 +535,13 @@ static void raise_by_base(uint16_t *value, uint8_t offset, uint8_t message) {
     uint16_t start = base(battle.target, offset), before = *value;
     raise(value, vary(start), start << 1);
     battle.shown = *value - before;
-    if (message) say(message);
+    if (!message) return;
+    battle_cue(CUE_STRONGER);
+    say(message);
 }
 
 static void change(uint16_t *value, uint16_t before, uint8_t message) {
+    if (message == MESSAGE_HP_UP || message == MESSAGE_PP_UP) battle_cue(CUE_BETTER);
     battle.shown = *value > before ? *value - before : before - *value;
     say(message);
 }
@@ -536,6 +569,7 @@ static void effect(uint8_t number) {
             if (a > (uint8_t)(record_byte(slot, AT_SPEED) << 1)) a = record_byte(slot, AT_SPEED) << 1;
             if (a > b) who->speed = a;
             battle.shown = who->speed - b;
+            battle_cue(CUE_STRONGER);
             say(MESSAGE_SPEED_UP);
             return;
         case 0x03: raise_by_base(&who->offense, AT_OFFENSE, MESSAGE_OFFENSE_UP); return;
@@ -585,7 +619,7 @@ static void effect(uint8_t number) {
         case 0x0D:
             amount = vary_amount();
             if (slot < FIRST_ENEMY) battle_earn(slot, amount);
-            say(MESSAGE_EXPERIENCE);
+            say_better(MESSAGE_EXPERIENCE);
             return;
         case 0x0E: faint(battle.actor); return;
         case 0x0F:
@@ -660,7 +694,7 @@ static void effect(uint8_t number) {
             if (!(*conditions & CONDITION_FAINTED)) break;
             *conditions = 0;
             heal_fully();
-            say(MESSAGE_REVIVED);
+            say_better(MESSAGE_REVIVED);
             return;
         case 0x26: clear(conditions, CONDITION_STONE, MESSAGE_STONE_GONE); return;
         case 0x27:
@@ -788,6 +822,9 @@ static void instruct(uint8_t what, uint8_t value) {
             return;
         case 0x4: battle.element |= value; return;
         case 0x5: check(); return;
+        case 0x6: battle_cue(battle.actor < FIRST_ENEMY ? CUE_ATTACK : CUE_ENEMY_ATTACK); return;
+        case 0x7: next_cue = value; return;
+        case 0x9: battle_cue(value); return;
         case 0x8: say(value); return;
     }
 }
@@ -827,6 +864,7 @@ static uint8_t pay_psi(uint8_t number) {
     }
     who->pp -= cost;
     battle_status();
+    battle_cue(next_cue);
     return 1;
 }
 
@@ -885,6 +923,7 @@ static void run(uint16_t start) {
                 if (how == 1 && battle.actor < FIRST_ENEMY)
                     lose_item(battle.actor, USED_SLOT(actor()));
                 say(MESSAGE_USED);
+                battle_cue(next_cue);
                 break;
             case 0x4: effect(next()); break;
             case 0x5: aim(how); break;
@@ -971,6 +1010,7 @@ static uint8_t is_over(void) {
         for (slot = 0; slot != FIRST_ENEMY; slot++) fighters[slot].condition = CONDITION_FAINTED;
         if (battle.kind == KIND_4) {
             battle.result = LOST_STORY;
+            battle_cue(CUE_STORY_LOST);
             say(MESSAGE_STORY_LOST);
         } else {
             battle.actor = 0;
@@ -986,6 +1026,9 @@ static uint8_t is_over(void) {
         for (slot = 0; slot != 3; slot++) {
             fighters[slot].condition = 0;
             if (fighters[slot].present) fighters[slot].hp = base(slot, AT_HP);
+            battle_cue(CUE_BETTER);
+            battle_status();
+            battle_wait(20);
         }
         return 1;
     }

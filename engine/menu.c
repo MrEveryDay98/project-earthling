@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "music.h"
 #include "pack.h"
 #include "screens.h"
 #include "state.h"
@@ -40,6 +41,7 @@ void menu_open(uint8_t rows) {
 }
 
 static void close_menu(void) {
+    sound_play(SOUND_PRESS);
     while (joypad() & KEYS) vsync();
     if (!open_rows) dialogue_close_menu();
 }
@@ -84,6 +86,7 @@ uint8_t menu_items(const uint8_t *items, uint8_t count, uint8_t prices) BANKED {
         if (keys & KEYS) break;
         if ((keys & J_DOWN) && at + 1 != total) at++, redraw = 1;
         if ((keys & J_UP) && at) at--, redraw = 1;
+        if (redraw) sound_play(SOUND_MOVE);
         if (at < first) first = at;
         if (at == first + ROWS) first++;
     }
@@ -92,7 +95,7 @@ uint8_t menu_items(const uint8_t *items, uint8_t count, uint8_t prices) BANKED {
 }
 
 uint8_t menu_party(void) BANKED {
-    uint8_t at = 0, i, keys;
+    uint8_t at = 0, i, keys, before;
     menu_open(ROWS);
     while (1) {
         for (i = 0; i != PARTY && state.party[i]; i++) {
@@ -102,8 +105,10 @@ uint8_t menu_party(void) BANKED {
         dialogue_draw_menu();
         keys = menu_pressed();
         if (keys & KEYS) break;
+        before = at;
         if ((keys & J_DOWN) && at + 1 != i) at++;
         if ((keys & J_UP) && at) at--;
+        if (at != before) sound_play(SOUND_MOVE);
     }
     close_menu();
     return keys & J_B ? MENU_CANCEL : at;
@@ -123,8 +128,10 @@ uint8_t menu_number(uint16_t *value) BANKED {
         dialogue_draw_menu();
         keys = menu_pressed();
         if (keys & KEYS) break;
+        i = at;
         if ((keys & J_RIGHT) && at + 1 != DIGITS) at++;
         if ((keys & J_LEFT) && at) at--;
+        if (at != i || (keys & (J_UP | J_DOWN))) sound_play(SOUND_MOVE);
         if (keys & J_UP) digits[at] = digits[at] == 9 ? 0 : digits[at] + 1;
         if (keys & J_DOWN) digits[at] = digits[at] ? digits[at] - 1 : 9;
     }

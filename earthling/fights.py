@@ -10,7 +10,8 @@ from .world import GROWTH
 COLUMNS = 20  # of the screen
 ENEMY_NAMES = 0x18  # where a record points to its name
 ENEMY_TEXTS = 1300  # what checking an enemy says
-CODE = 0x17FB, 0x1EC7 + 35  # the action scripts with their tables, in the bank
+# The action scripts with their tables, then the sound of each cue, in the bank
+CODE = 0x17FB, 0x1EE9 + 22 * 4
 AREAS = 64
 
 # In the texts

@@ -195,19 +195,19 @@ def _code(text):
 DRIVER = _code("""
     4c0980 606060 606060    # jmp frame; reset: rts
     a204                    # frame: ldx #4
-    bdf007 f02e             # loop: lda $07f0,x; beq play
+    bdf007 f033             # loop: lda $07f0,x; beq play
     9df807 a906 9de007      # sta $07f8,x; lda #6; sta $07e0,x: frames left
-    bc5180                  # ldy channel,x
-    a9b8 990040             # lda #$b8; sta $4000,y
+    bc5680                  # ldy channel,x
+    bdf807 290f 09f0 990040 # lda $07f8,x; and #15; ora #$f0; sta $4000,y: volume
     a908 990140             # lda #8; sta $4001,y
-    a5bb 3d5680             # lda $bb; and mask,x
+    a5bb 3d5b80             # lda $bb; and mask,x
     1df807 0980 990240      # ora $07f8,x; ora #$80; sta $4002,y
     a901 990340             # lda #1; sta $4003,y
     a900 9df007 f00f        # lda #0; sta $07f0,x; beq next
     bdf807 f00a             # play: lda $07f8,x; beq next
     dee007 d005             # dec $07e0,x; bne next
     a900 9df807             # lda #0; sta $07f8,x
-    ca 10bb 60              # next: dex; bpl loop; rts
+    ca 10b6 60              # next: dex; bpl loop; rts
     0c00000800              # channel: noise, pulse, unused, triangle, both
     0000001f00              # mask
 """)

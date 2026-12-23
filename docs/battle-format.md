@@ -154,7 +154,9 @@ at PRG 0x2DEC7, highest first: 0 no choice, 1 own side, 2 opponent. **[run]**
 | 63 | speech of the final battle |
 | 64 n | sets elements, in the bits of the resistance |
 | 65 | check |
-| 66, 67, 69 n | sounds |
+| 66 n | sound of an attack: cue 1, an enemy's 15; `n` is ignored |
+| 67 n | cue for later: when the item is named or the PSI paid for (2x, 3x) |
+| 69 n | cue n |
 | 68 n | message n |
 | 7c addr | jump if condition c holds |
 | 8c addr | jump if it doesn't |
@@ -359,6 +361,24 @@ Measured in the original at 60 frames per second:
 | coloured hit on the party | 10 times colour and black, 2 frames each: 30 changes per second |
 | song | another pale colour every 6 frames, 8 in turn: 10 changes per second |
 
+## Sounds
+
+A cue is a sound and a number of frames to wait after it. The 22 cues are at PRG
+0x2DEE9, 4 bytes each: kind (0 noise, 1 pulse, 2 triangle, 3 both pulses), number (see
+[music-format.md](music-format.md)), frames, unused. Cue 0 is none. Besides the scripts,
+the rules use these: **[run]**
+
+| Cue | When |
+|---|---|
+| 2, 16 | an enemy, a member is hit |
+| 4 | a story battle is lost |
+| 9 | offense, defense or speed rises |
+| 10 | HP or PP rise, an ailment ends, a shield or reflection appears, revived, experience gained |
+| 21 | a member faints |
+
+An enemy that is beaten makes noise 6. After a battle, a found item makes pulse 6 and a
+learned PSI pulse 9.
+
 ## In the port
 
 - `fights.py` converts the data: ASSET_BATTLE 0 has enemies, groups, shapes, overlays,
@@ -376,4 +396,3 @@ Measured in the original at 60 frames per second:
   shown by `ship.c`. The ground is the window layer and the ship the background, so the picture
   needs no split. The lines where they meet are the source's, but the ship's widest part
   is 40 pixels narrower, and it is centred. Its flashes follow `--soft-flashes` too.
-- Missing: sound effects.

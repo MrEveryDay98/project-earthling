@@ -219,7 +219,7 @@ enum { ANSWERED, REFUSED, GO_BACK };
 
 // Lets the player type an answer in row y, with the keyboard two rows below.
 static uint8_t type(uint8_t *to, uint8_t length, uint8_t y, uint8_t rows, uint8_t previous) {
-    uint8_t left = (WIDTH - length) >> 1, at, column = 0, row = 0, x, keys;
+    uint8_t left = (WIDTH - length) >> 1, at, column = 0, row = 0, x, keys, before;
     memset(entry, QUESTION_MARK, sizeof(entry));
     for (at = 0; to[at]; at++) entry[at] = to[at];
     if (at == length) at--;
@@ -231,6 +231,7 @@ static uint8_t type(uint8_t *to, uint8_t length, uint8_t y, uint8_t rows, uint8_
             : row != rows ? PREVIOUS : column == BACK_COLUMN ? BACK : END;
         mark(KEY_MARK, x, y + 2 + (row > rows ? rows + rows + 1 : row + row));
         keys = pressed();
+        before = row << 4 | column;
         if (((keys & J_UP) && row) || ((keys & J_DOWN) && row != rows + previous)) {
             row += keys & J_UP ? -1 : 1;
             if (row == rows)
@@ -244,6 +245,8 @@ static uint8_t type(uint8_t *to, uint8_t length, uint8_t y, uint8_t rows, uint8_
             if (keys & J_LEFT) column = BACK_COLUMN;
             if (keys & J_RIGHT) column = END_COLUMN;
         }
+        if (before != (row << 4 | column)) sound_play(SOUND_MOVE);
+        if (keys & KEYS) sound_play(SOUND_PRESS);
         if (keys & J_A) {
             if (row < rows) {
                 entry[at] = letters[row][column];
@@ -319,6 +322,10 @@ static void wait_for_button(void) {
 static void refuse(void) {
     uint16_t reason;
     uint8_t i;
+    for (i = 0; i != 14; i++) { // 15 with the button itself
+        wait(2);
+        sound_play(SOUND_PRESS);
+    }
     fill_win_rect(3, 1, WIDTH - 5, 2, SPACE);
     for (i = 0; i != 2; i++) write_line(FIELD(refusal) + (i << 4), 4, 1 + i);
     fill_win_rect(1, 7, WIDTH - 2, HEIGHT - 8, SPACE);
@@ -482,6 +489,7 @@ static uint8_t pick_empty(void) {
     while (1) {
         point(slot, CONTINUE, CHAR_CURSOR);
         keys = pressed();
+        if (keys & KEYS) sound_play(SOUND_PRESS);
         if (keys & (J_A | J_START)) return slot;
         if (keys & J_B) return NONE;
         if (!(keys & (J_UP | J_DOWN))) continue;
@@ -490,7 +498,9 @@ static uint8_t pick_empty(void) {
         do {
             i += keys & J_UP ? -1 : 1;
         } while (i < SLOTS && used[i]);
-        if (i < SLOTS) slot = i;
+        if (i >= SLOTS) continue;
+        slot = i;
+        sound_play(SOUND_MOVE);
     }
 }
 
@@ -504,8 +514,11 @@ static uint8_t agree(void) {
         set_win_tile_xy(4, QUESTION_ROW + 2, yes ? CHAR_CURSOR : SPACE);
         set_win_tile_xy(11, QUESTION_ROW + 2, yes ? SPACE : CHAR_CURSOR);
         keys = pressed();
-        if (keys & J_LEFT) yes = 1;
-        if (keys & J_RIGHT) yes = 0;
+        if (keys & (yes ? J_RIGHT : J_LEFT)) {
+            yes ^= 1;
+            sound_play(SOUND_MOVE);
+        }
+        if (keys & KEYS) sound_play(SOUND_PRESS);
         if (keys & (J_A | J_START)) return yes;
         if (keys & J_B) return 0;
     }
@@ -513,7 +526,7 @@ static uint8_t agree(void) {
 
 // Sets state_slot. Returns whether it holds a game, which is then loaded.
 static uint8_t choose_slot(void) {
-    uint8_t slot = 0, option = CONTINUE, to, keys;
+    uint8_t slot = 0, option = CONTINUE, to, keys, before;
     HIDE_SPRITES;
     open_window();
     draw_slots();
@@ -523,6 +536,7 @@ static uint8_t choose_slot(void) {
         keys = pressed();
         if (!keys) continue;
         if (keys & (J_A | J_START)) {
+            sound_play(SOUND_PRESS);
             if (option == CONTINUE) break;
             if (option == ERASE) {
                 if (agree()) state_erase(slot);
@@ -539,6 +553,7 @@ static uint8_t choose_slot(void) {
             continue;
         }
         point(slot, option, SPACE);
+        before = slot << 2 | option;
         if ((keys & J_LEFT) && option) option--;
         if ((keys & J_RIGHT) && used[slot] && option != ERASE) option++;
         if (keys & J_DOWN) {
@@ -557,6 +572,7 @@ static uint8_t choose_slot(void) {
                 option = used[slot] ? COPY : CONTINUE;
             }
         }
+        if (before != (slot << 2 | option)) sound_play(SOUND_MOVE);
     }
     state_slot = slot;
     if (!used[slot]) return 0;

@@ -2,8 +2,8 @@ import dataclasses
 import struct
 import unittest
 
-from earthling import (actors, battle, convert, dialogue, ending, gfx, ines, items, music, objects, pack,
-                       party, ship, songs, text, title, world)
+from earthling import (actors, battle, convert, cpu, dialogue, ending, gfx, ines, items, music,
+                       objects, pack, party, ship, songs, sounds, text, title, world)
 from earthling import fights as fight_assets
 from tests import fights, finale, fixture
 
@@ -264,6 +264,117 @@ class SongsTest(unittest.TestCase):
         self.assertEqual(both, alone[:2] + fading[2:3] + alone[3:])
 
 
+class CpuTest(unittest.TestCase):
+    def run_code(self, code):
+        code = bytes.fromhex(code)
+        machine = cpu.CPU(lambda at: code[at - 0x8000])
+        machine.call(0x8000)
+        return machine
+
+    def test_loop_and_indexing(self):
+        # ldx #3; loop: txa; asl a; sta $10,x; dex; bne loop; ldy $12; sty $4000; rts
+        machine = self.run_code("a203 8a 0a 9510 ca d0f9 a412 8c0040 60")
+        self.assertEqual(machine.ram[0x10:0x14], bytes((0, 2, 4, 6)))
+        self.assertEqual(machine.writes, [(0x4000, 4)])
+
+    def test_carry_and_overflow(self):
+        # sec; lda #$80; sbc #1; sta 0; lda #$FF; adc #1; sta 1; lda #$FF; adc #0; sta 2; rts
+        machine = self.run_code("38 a980 e901 8500 a9ff 6901 8501 a9ff 6900 8502 60")
+        self.assertEqual(machine.ram[:3], bytes((0x7F, 1, 0)))
+        self.assertEqual(self.run_code("18 a97f 6901 60").overflow, 0x80)
+
+    def test_calls_and_pointers(self):
+        # jsr sub; lda #2; sta 5; lda #7; ldy #1; sta ($04),y; rts; sub: lda #0; sta 4; rts
+        machine = self.run_code("200f80 a902 8505 a907 a001 9104 60 ea a900 8504 60")
+        self.assertEqual(machine.ram[0x201], 7)
+
+    def test_refuses_what_it_does_not_know(self):
+        with self.assertRaises(ValueError):
+            self.run_code("00")
+        with self.assertRaises(ValueError):
+            self.run_code("4c0080")  # for ever
+
+
+class SoundsTest(unittest.TestCase):
+    """The driver in fixture.py plays each effect for 6 frames, as loud as its number."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.data = sounds.pack_sounds(sounds.Sounds(fixture.build()))
+
+    def follow(self, at):
+        return at + 1 + int.from_bytes(self.data[at:at + 2], "little") & 0xFFFF
+
+    def effect(self, kind, number):
+        """Returns {channel: the steps of each version}."""
+        at, out = self.follow((kind << 5 | number) * 2), {}
+        while self.data[at] != sounds.END:
+            channel, count = self.data[at], self.data[at + 1] + 1
+            out[channel] = versions = []
+            for i in range(count):
+                start = self.follow(at + 2 + i * 2)
+                end = start
+                while self.data[end]:
+                    end += 4
+                versions.append(list(struct.iter_unpack(sounds.STEP, self.data[start:end])))
+            at += 2 + count * 2
+        return out
+
+    def test_pulse(self):
+        frequency = songs.frequency(0x18E)
+        self.assertEqual(self.effect(sounds.PULSE, 14), {0: [[
+            (12, 14 << 4 | 8, frequency & 255, 0x80 | 3 << 3 | frequency >> 8)]]})
+
+    def test_noise(self):
+        [[(length, control, _, high)]] = self.effect(sounds.NOISE, 3)[3]
+        self.assertEqual((length, control, high), (12, 0x38, 0))
+
+    def test_both_pulses(self):
+        self.assertEqual(sorted(self.effect(sounds.BOTH, 2)), [0, 1])
+
+    def test_random_versions(self):
+        versions = self.effect(sounds.TRIANGLE, 2)[2]
+        self.assertEqual(len(versions), 32)
+        self.assertEqual({sum(step[0] for step in v) for v in versions}, {12})
+        self.assertGreater(len({v[0][2] for v in versions}), 4)
+
+    def test_missing_effects(self):
+        for kind, number in ((sounds.PULSE, 17), (sounds.NOISE, 0), (sounds.TRIANGLE, 5)):
+            at = (kind << 5 | number) * 2
+            self.assertEqual(self.data[at:at + 2], b"\0\0")
+
+    def test_decay_and_length(self):
+        chip = sounds.Chip()
+        frames = [chip.frame([(0x4000, 0x00), (0x4002, 0xFE), (0x4003, 0x08)])]
+        frames += [chip.frame([]) for _ in range(4)]
+        volumes = [quarter[0][0] for frame in frames for quarter in frame]
+        self.assertEqual(volumes[1:15], list(range(15, 1, -1)))
+        chip = sounds.Chip()
+        chip.frame([(0x4000, 0x1F), (0x4002, 0xFE), (0x4003, 0x28)])  # 4 half frames
+        heard = [quarter[0][0] for _ in range(2) for quarter in chip.frame([])]
+        self.assertEqual(heard, [15] * 4 + [0] * 4)
+
+    def test_sweep(self):
+        chip = sounds.Chip()
+        chip.frame([(0x4000, 0xBF), (0x4001, 0x81), (0x4002, 0x00), (0x4003, 0x09)])
+        periods = {q[0][1] for _ in range(4) for q in chip.frame([])}
+        self.assertLessEqual({0x180, 0x240, 0x360}, periods)
+        self.assertEqual(chip.frame([])[3][0][0], 0)  # too low to be heard
+
+    def test_low_effects_are_raised(self):
+        low = {0: [(15, 2000, 2)] * 8}
+        offset = sounds._offset(low)
+        self.assertEqual(2000 - offset, sounds._LOWEST)
+        self.assertEqual(sounds._offset({0: [(15, 300, 2)] * 7 + [(15, 2000, 2)]}), 0)
+
+    def test_fades_are_joined(self):
+        fade = [level for level in range(15, 0, -1) for _ in range(4)]
+        steps = sounds.steps(3, [(level, 5, 0) for level in fade])
+        self.assertEqual(steps[-1], 0)
+        self.assertLess(len(steps), 4 * 4)  # few restarts
+        self.assertEqual(sum(steps[:-1:4]), 2 * 15)
+
+
 class TitleTest(unittest.TestCase):
     def setUp(self):
         self.rom = fixture.build()
@@ -411,6 +522,12 @@ class BattleTest(unittest.TestCase):
         words = bytes((0x11, *map(text.tile, " loses "), 0x13, text.tile("."), 0))
         self.assertEqual(texts[at:at + len(words)], words)
         self.assertEqual(texts[texts[0] | texts[1] << 8], 0)  # an unused one
+
+    def test_cues(self):
+        data = fight_assets.assets(self.rom)[0]
+        for cue, (kind, number) in fights.CUES.items():
+            at = 8448 + 0x9EE9 - 0x97FB + cue * 4  # DATA_CUES in battle.h
+            self.assertEqual(data[at:at + 4], bytes((kind, number, fights.CUE_WAIT, 0)))
 
 
 class ShipTest(unittest.TestCase):

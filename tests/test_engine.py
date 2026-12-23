@@ -1400,6 +1400,7 @@ class EngineTest(unittest.TestCase):
         check_first_song()
         self.assertEqual(gb.memory[0xFF11] >> 6, 2)  # duty
         gb.button("a", 4)  # a message
+        gb.tick(200, False)  # typed, with a sound for its letters
         listen(100)
         self.assertTrue(gb.memory[0xFF40] & 0x20)
         check_first_song()
@@ -1430,6 +1431,82 @@ class EngineTest(unittest.TestCase):
         gb.tick(60, False)
         self.assertEqual(gb.memory[0xFF17] >> 4, 0)  # the song has ended
         machine.check(self)
+
+    def heard(self, gb, frames=60, key=None):
+        """The effects of the next frames: numbers on pulse 1 and on noise, in turn.
+
+        fixture.py's effects are as loud as their number. Only they use duty 3 and noise
+        that fast."""
+        out, before = [], [0, 0]
+        for i in range(frames):
+            if key and i < 5:
+                (gb.button_press if i < 4 else gb.button_release)(key)
+            gb.tick(1, False)
+            now = [gb.memory[0xFF12] >> 4 if gb.memory[0xFF11] >> 6 == 3 else 0,
+                   gb.memory[0xFF21] >> 4 if gb.memory[0xFF22] < 16 else 0]
+            for kind, (number, last) in enumerate(zip(now, before)):
+                name = "pn"[kind] + str(number)
+                if number and number != last and name not in out[-1:]:
+                    out.append(name)
+            before = now
+        return out
+
+    def test_window_sounds(self):
+        gb = self.start(fixture.build(), actors=True, sound=True).gb
+        self.assertEqual(self.heard(gb, 120), [])
+        press, move, letter, open_, receive = "p5", "p13", "p14", "p10", "p6"
+        self.assertEqual(self.heard(gb, 90, "a"), [press, letter, open_])  # a gift
+        self.assertEqual(self.heard(gb, 120, "a"), [press, letter])
+        self.assertEqual(self.heard(gb, 120, "a"), [press, letter, receive])
+        self.assertEqual(self.heard(gb, 60, "a"), [])  # closes it
+        self.answer(gb, "left")
+        self.assertEqual(self.heard(gb, 150, "a"), [press, letter])
+        self.assertEqual(self.heard(gb, 30, "left"), [])  # is there already
+        self.assertEqual(self.heard(gb, 30, "right"), [move])
+        self.assertEqual(self.heard(gb, 100, "a"), [press, letter])
+        self.answer(gb, "a")
+
+        self.assertEqual(self.heard(gb, 60, "start"), [press])
+        self.assertEqual(self.heard(gb, 30, "up"), [])
+        self.assertEqual(self.heard(gb, 30, "down"), [move])
+        self.assertEqual(self.heard(gb, 60, "b"), [press])
+
+    def test_equip_and_heal_sounds(self):
+        gb = self.start(fixture.build(), actors=True, sound=True, bag=(fixture.SOUP,)).gb
+        self.answer(gb, "start", "a", "a")
+        self.assertEqual(self.heard(gb, 90, "a"), ["p5", "p14", "p7"])
+        self.assertEqual(self.heard(gb, 150, "a"), ["p5", "p14"])
+
+    def test_script_sounds(self):
+        # Healing, which a button's sound doesn't cut short but the cursor's does.
+        for second, expected in ((5, ["p7"]), (13, ["p7", "p13"])):
+            rom = fixture.build()
+            prg, statue = bytearray(rom.prg), 0x20140
+            script = bytes((0x0A, 0, 0x5C, 7, 0x04, 2, 0x5C, second, 0x04, 20, 0x5B, 4,
+                            0x04, 20, 0x08, 7, 0, 0))
+            prg[statue + 6:statue + 6 + len(script)] = script
+            gb = self.start(dataclasses.replace(rom, prg=bytes(prg)), actors=True, sound=True).gb
+            self.answer(gb, "left")
+            self.assertEqual(self.heard(gb, 120, "a"), ["p5", *expected, "n4", "p14"])
+
+    def test_battle_sounds(self):
+        rom = fights.with_statue(fixture.build(), fights.BLOBS)
+        gb = self.start(rom, actors=True, sound=True).gb
+        self.answer(gb, "left")
+        gb.button("a", 4)
+        self.battle(gb)
+        self.assertEqual(self.heard(gb, 30, "right"), ["p13"])
+        self.assertEqual(self.heard(gb, 30, "left"), ["p13"])
+        gb.button("a", 4)
+        gb.tick(20, False)
+        heard = self.heard(gb, 500, "a")
+        attack, hit, struck = (("np"[kind] + str(number)) for kind, number in (
+            fights.CUES[cue] for cue in (fights.ATTACK, fights.HIT, fights.STRUCK)))
+        self.assertIn(attack, heard)
+        after = heard[heard.index(attack):]
+        self.assertIn("p2", after)  # the script's own, on both pulse channels
+        self.assertIn(hit, after)
+        self.assertIn(struck, heard)
 
     @unittest.skipUnless(os.environ.get("EARTHLING_ROM"), "EARTHLING_ROM not set")
     def test_real_world_random_walk(self):

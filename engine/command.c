@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "actors.h"
+#include "effects.h"
 #include "map.h"
 #include "menu.h"
 #include "motion.h"
@@ -187,9 +188,12 @@ static uint8_t pick_target(uint8_t rows) {
     do {
         for (i = 0; i != PARTY; i++) set_win_tile_xy(1, rows + 3 + i, cursor_up[i == target]);
         keys = menu_pressed();
+        i = target;
         if ((keys & J_UP) && target) target--;
         if ((keys & J_DOWN) && target + 1 != PARTY && state.party[target + 1]) target++;
+        if (target != i) sound_play(SOUND_MOVE);
     } while (!(keys & KEYS));
+    sound_play(SOUND_PRESS);
     while (joypad() & KEYS) vsync();
     fill_win_rect(1, rows + 3, 1, DIALOGUE_ROWS, CHAR_SPACE);
     fill_win_rect(2, rows + 2, 4, 1, 0xDC);
@@ -200,18 +204,22 @@ static uint8_t pick_target(uint8_t rows) {
 // other key: J_LEFT or J_RIGHT, shifted out of the way.
 #define OTHER 0x80
 static uint8_t pick_row(uint8_t first, uint8_t count, uint8_t sideways) {
-    uint8_t at = resume < count ? resume : 0, keys;
+    uint8_t at = resume < count ? resume : 0, keys, before;
     resume = 0;
     while (1) {
         for (keys = 0; keys != count; keys++)
             menu_text[first + keys][0] = cursor_up[keys == at];
         dialogue_draw_menu();
         keys = menu_pressed();
+        before = at;
         if ((keys & J_DOWN) && at + 1 < count) at++;
         if ((keys & J_UP) && at) at--;
-        if (sideways && (keys & (J_LEFT | J_RIGHT))) return OTHER | keys;
+        if (sideways && (keys & (J_LEFT | J_RIGHT))) at = OTHER | keys;
+        if (at != before) sound_play(SOUND_MOVE);
+        if (at & OTHER) return at;
         if ((keys & J_B) || ((keys & J_A) && !count)) at = MENU_CANCEL;
         else if (!(keys & J_A)) continue;
+        sound_play(SOUND_PRESS);
         while (joypad() & KEYS) vsync();
         return at;
     }
@@ -430,6 +438,7 @@ static void party_state(void) {
     draw_state();
     do {
         keys = menu_pressed();
+        if (keys & (J_A | J_B | J_START)) sound_play(SOUND_PRESS);
         if (keys & J_A) {
             for (keys = 0; keys != PSI_COUNT && !knows(keys); keys++) {}
             if (more == 1 ? keys == PSI_COUNT : !more) { // no more pages
@@ -442,6 +451,7 @@ static void party_state(void) {
             keys = 0;
         }
         if ((keys & (J_LEFT | J_RIGHT)) && state.party[1]) {
+            sound_play(SOUND_MOVE);
             user = turn(user, keys, 0);
             more = 1;
             draw_state();
@@ -486,6 +496,7 @@ static void recovered(uint8_t speaker, uint16_t message, uint16_t amount) {
 static void heal(uint16_t amount, uint16_t message) {
     character_t *who = MEMBER(target);
     if (!deliver(message, 0)) return;
+    sound_play(SOUND_HEAL);
     recovered(target, MESSAGE_HP, party_restore(&who->hp, who->max_hp, amount));
 }
 
@@ -496,6 +507,7 @@ static void cure(uint8_t condition, uint16_t message, uint16_t cured) {
         return;
     }
     party_cure(MEMBER(target), condition);
+    sound_play(SOUND_HEAL);
     script_target = state.party[target];
     say(target, cured);
 }
@@ -510,8 +522,9 @@ static void raise(uint8_t stat) {
     dialogue_continue(MESSAGE_INCREASED);
 }
 
-static void travel(uint16_t x, uint16_t y, uint8_t facing, uint8_t song) {
+static void travel(uint16_t x, uint16_t y, uint8_t facing, uint8_t song, uint8_t how) {
     dialogue_close();
+    effect_leave(how);
     world_music(song);
     world_warp(x, y, facing);
 }
@@ -527,6 +540,7 @@ static void use_herb_bag(void) {
         spend();
         say(target, MESSAGE_BAG_GONE);
     }
+    sound_play(SOUND_HEAL);
     recovered(target, MESSAGE_HP, party_restore(&who->hp, who->max_hp, party_vary(30)));
 }
 
@@ -567,7 +581,7 @@ static void act(void) {
             spend();
             say(user, MESSAGE_RETURNED);
             travel(who->trail_x >> 6, who->trail_y >> 6, (uint8_t)who->trail_y & 3,
-                   (uint8_t)who->trail_x & 63);
+                   (uint8_t)who->trail_x & 63, LEAVE_DOOR);
             return;
         case ACT_HOOK:
             if (event_flag(FLAG_FORCE)) {
@@ -577,7 +591,8 @@ static void act(void) {
             if (event_flag(FLAG_NO_RETURN)) break;
             say(user, MESSAGE_USED);
             pack_read(ASSET_RULES, 0, RULES_HOOK, place, sizeof(place));
-            travel(*(uint16_t *)place, *(uint16_t *)(place + 2), place[4], place[5]);
+            travel(*(uint16_t *)place, *(uint16_t *)(place + 2), place[4], place[5],
+                   LEAVE_WHITE);
             return;
         case ACT_REPEL:
             spend();
@@ -666,6 +681,7 @@ static void equip(void) {
     if (old) who->bag[slot] = old;
     else script_remove(who->bag, BAG, slot);
     say(user, MESSAGE_EQUIPPED);
+    sound_play(SOUND_EQUIP);
 }
 
 static void use(void) {
@@ -723,6 +739,7 @@ static const char *const commands[] = {"Goods", "PSI", "State"};
 
 void command_menu(void) BANKED {
     uint8_t what, i = 0;
+    sound_play(SOUND_PRESS);
     dialogue_show_cash();
     write_status();
     menu_keep_open(DIALOGUE_ROWS);

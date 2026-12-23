@@ -78,6 +78,7 @@ static uint8_t soft(void) {
 void effect_flash(void) BANKED {
     static const palette_color_t tints[3] = {RGB(31, 23, 31), RGB(28, 28, 15), RGB(31, 31, 31)};
     uint8_t i;
+    sound_play(SOUND_FLASH);
     keep();
     if (soft()) { // one tint comes and goes in the same time
         for (i = 1; i != 2 * STEPS; i++) {
@@ -103,7 +104,10 @@ void effect_appear(palette_color_t from, const palette_color_t *colours) BANKED 
 }
 
 void effect_leave(uint8_t how) BANKED {
+    static const uint8_t sounds[] = {
+        0, SOUND_DOOR, SOUND_PULSE + 16, 0, SOUND_NOISE + 9, SOUND_NOISE + 3, 0, 0};
     palette_color_t to = 0;
+    sound_play(sounds[how]);
     if (how == LEAVE_FLASHING) effect_flash();
     if (how == LEAVE_WHITE) to = RGB(31, 31, 31);
     if (how == LEAVE_WHIRL || how == LEAVE_STARS) to = RGB(0, 12, 31);
@@ -174,7 +178,7 @@ uint8_t effect_quake(void) BANKED {
     for (i = 0; i != MAP_COLORS; i++) before[i] = kept[i];
     effect_darken();
     for (i = 0; i != 10; i++) {
-        sound_play(SOUND_NOISE + 7);
+        sound_play(SOUND_QUAKE);
         SCX_REG ^= 4;
         keys |= joypad();
         wait(1);

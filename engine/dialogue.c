@@ -4,6 +4,7 @@
 #include <gb/gb.h>
 
 #include "actors.h"
+#include "music.h"
 #include "pack.h"
 #include "screens.h"
 #include "script.h"
@@ -66,6 +67,11 @@ void dialogue_wait(void) {
     dialogue_unread = 0;
 }
 
+static void turn_page(void) {
+    dialogue_wait();
+    sound_play(SOUND_PRESS);
+}
+
 static void clear_line(uint8_t y) {
     uint8_t x;
     for (x = 0; x != COLUMNS; x++) lines[y][x] = CHAR_SPACE;
@@ -81,7 +87,7 @@ void dialogue_new_line(void) {
     if (row + 1 != ROWS) {
         row++;
     } else {
-        if (dialogue_unread == ROWS) dialogue_wait(); // never scroll away unread text
+        if (dialogue_unread == ROWS) turn_page(); // never scroll away unread text
         for (y = 0; y != ROWS - 1; y++)
             for (x = 0; x != COLUMNS; x++) lines[y][x] = lines[y + 1][x];
         clear_line(ROWS - 1);
@@ -91,10 +97,12 @@ void dialogue_new_line(void) {
 }
 
 void dialogue_put(uint8_t character) {
+    static uint8_t loud; // every second letter is
     if (column == COLUMNS) return;
     lines[row][column] = character;
     set_win_tile_xy(++column, dialogue_top + row + 1, character);
     if (joypad() & J_B) return; // hold B to skip ahead
+    if (character != CHAR_SPACE && (loud ^= 1)) sound_play(SOUND_LETTER);
     vsync();
     vsync();
 }
@@ -273,7 +281,7 @@ static void print(uint16_t message) {
     while (*text != CODE_END) {
         switch (*text) {
             case CODE_LINE: dialogue_new_line(); break;
-            case CODE_PAUSE: dialogue_wait(); dialogue_unread = 1; break;
+            case CODE_PAUSE: turn_page(); dialogue_unread = 1; break;
             case CODE_STRING:
                 insert = text[1] | ((uint16_t)text[2] << 8);
                 text += 2;
@@ -301,7 +309,7 @@ static void begin(uint8_t wait) {
         open();
         return;
     }
-    if (wait && !is_read) dialogue_wait();
+    if (wait && !is_read) turn_page();
     if (column) dialogue_new_line();
 }
 
@@ -333,11 +341,14 @@ uint8_t dialogue_choose(uint16_t options) {
         vsync();
         keys = joypad();
         previous = keys & ~previous; // newly pressed
-        if (previous & J_LEFT) second = 0;
-        if (previous & J_RIGHT) second = 1;
+        if (previous & (second ? J_LEFT : J_RIGHT)) {
+            second ^= 1;
+            sound_play(SOUND_MOVE);
+        }
         if (previous & KEYS) break;
         previous = keys;
     }
+    sound_play(SOUND_PRESS);
     lines[row][second ? SECOND_OPTION : 0] = CHAR_CURSOR;
     while (joypad() & KEYS) vsync();
     dialogue_unread = 0;

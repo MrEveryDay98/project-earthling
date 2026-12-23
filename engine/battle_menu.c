@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "battle.h"
+#include "music.h"
 #include "screens.h"
 
 #define WIDTH DIALOGUE_COLUMNS
@@ -80,8 +81,11 @@ static uint8_t pick_target(uint8_t kind) {
         if (slot < FIRST_ENEMY) set_win_tile_xy(0, row_of(slot), BORDER_LEFT);
         if (keys & KEYS) break;
         step = keys & (J_RIGHT | J_DOWN) ? 1 : FIGHTERS - 1;
+        i = slot;
         do slot = (slot + step) & (FIGHTERS - 1); while (!is_candidate(slot, kind));
+        if (slot != i) sound_play(SOUND_MOVE);
     }
+    sound_play(SOUND_PRESS);
     battle_point(NOBODY);
     battle.target = slot;
     return !(keys & J_B);
@@ -116,10 +120,13 @@ static uint8_t pick(uint8_t count) {
         dialogue_lines[at - first][0] = CHAR_CURSOR;
         dialogue_draw_lines();
         do keys = pressed(); while (!(keys & (KEYS | J_UP | J_DOWN)));
+        if (keys & KEYS) sound_play(SOUND_PRESS);
         if (keys & J_B) return CANCEL;
         if (keys & J_A) return at;
+        i = at;
         if ((keys & J_DOWN) && at + 1 != count) at++;
         if ((keys & J_UP) && at) at--;
+        if (at != i) sound_play(SOUND_MOVE);
         if (at < first) first = at;
         if (at == first + ROWS) first++;
     }
@@ -195,8 +202,12 @@ uint8_t battle_choose(void) BANKED {
             if (keys & J_UP) i -= 2;
             if (keys & J_DOWN) i += 2;
             i &= COMMANDS - 1;
-            if (is_offered(i)) at = i;
+            if (is_offered(i) && at != i) {
+                at = i;
+                sound_play(SOUND_MOVE);
+            }
         } while (!(keys & KEYS));
+        sound_play(SOUND_PRESS);
         if (keys & J_B) break;
         done = 1;
         switch (at) {
