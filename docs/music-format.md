@@ -157,34 +157,94 @@ Effects are code, not data. Requests go to `$07F0` (noise), `$07F1` (pulse 1),
 advancing silently on that channel. A two-pulse effect blocks pulse 1 effects.
 Not decoded here.
 
-## Mapping to the Game Boy
+## On the Game Boy
+
+`earthling/songs.py` converts the songs and `engine/music.c` plays them.
 
 | NES | Game Boy | notes |
 |---|---|---|
-| pulse 1, 2 | channels 1, 2 | The duty bits have the same meaning. Volumes have the same 16 steps |
-| triangle | channel 3 | Needs a triangle in wave RAM |
-| noise | channel 4 | Convert each hit in the table once |
-| samples | none | See below |
+| pulse 1, 2 | channels 1, 2 | Same duty bits, same 16 volumes |
+| triangle | channel 3 | A 32-step triangle in wave RAM. It never stops; NR32 mutes it, so notes join up as on the NES |
+| noise | channel 4 | Each hit is converted once, to volumes and clocks per frame |
+| samples | channel 4 | Imitated with noise, see below |
 
-With a 32-step triangle in wave RAM, one conversion serves channels 1-3:
+One conversion serves channels 1-3:
 
     frequency = 2048 - 131072 * 16 * (period + 1) / 1789773
 
 which is `2048 - 1.1717 * (period + 1)`. Every note the songs use fits. The
-rounding error is largest at the top: at most 12 cents. Bends should be applied to
-the NES period first and then converted.
+rounding error is largest at the top: at most 12 cents. Bends are applied to the NES
+period first and then converted. The one bent note whose low byte could wrap (note 7
+in song 52) never sounds long enough to do so, so wrapping is not reproduced.
 
-- Changing the volume during a note needs a write to NRx2 and then a trigger.
-  Long constant stretches need only one.
-- The driver writes on every frame, so it assumes about 60 updates a second,
-  which VBlank provides.
-- The triangle has no volume, so channel 3 can stay at one level, and its gate
-  becomes "turn off after n frames".
-- For hits with `$400C` bit 4 clear, the NES lowers the volume from 15 once every
-  `(low 4 bits + 1) / 240` s. The Game Boy's fastest envelope step is 1/64 s, so
-  short hits need software volume or the length counter.
-- The samples are short drum sounds. They can be approximated on channel 4, or
-  played as 4-bit samples on channel 3, which interrupts the bass line.
+Volume 0 is written as `$08`, not 0, which would switch the channel's DAC off and
+click. A new volume needs a restart of the channel, so it is written only on change.
+
+In the NES mix, the triangle, loud noise and samples are louder than the pulses can
+be. Here channel 3 is at full volume and pulse volumes are kept as they are, which
+leaves the bass about 3 dB quieter relative to the pulses than on the NES.
+
+### Timing
+
+The player runs from the timer at 8192 / 136 = 60.2 Hz, because there is no VBlank
+interrupt while the display is off. While it is on, VBlank reloads the timer to end
+1.4 ms later, so songs run at 59.7 Hz (NES: 60.1) and never delay work that has to be
+done during VBlank. Turning the display on can shift one frame of music by up to 13 ms.
+
+### Imitated samples
+
+Both samples are low drum sounds: most of the first one's energy is near 110 Hz, the
+second one's near 170 Hz. Noise clocked slowly enough to be that low has another
+property that matters: every restart resets the noise generator, so a hit always starts
+with the same few long pulses.
+
+The settings come from a search over the clocks, both noise widths and the volume in
+each frame. It compared a model of the result with the decoded sample, mixed with the
+hit's own noise as on the NES, in 40 frequency bands every 4 ms, with loudness
+compressed and low frequencies weighted as the ear does (B-weighting). They are in
+`_SAMPLES` in `songs.py`, as NR42 and NR43 for each frame:
+
+| sample | frame 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| 1 | `F8 6F` | `A8 57` | | |
+| 2 | `F8 5F` | clock `7D`, no restart | `88 64` | `38 36` |
+
+If the hit also has audible noise, the noise gets frame 3 and what follows the sample.
+The samples are louder than channel 4 can be.
+
+### Pack format
+
+Each music asset fills a bank, so the pointers in it are plain addresses. All values
+are little-endian.
+
+| address | contents |
+|---|---|
+| `$4000` | 64 lengths: frames, and frames a triangle note sounds |
+| `$4080` | first song number, number of songs |
+| `$4082` | instrument in force before the first instrument event |
+| `$4088` | pointer to the songs: four stream pointers each |
+| `$408A` | 72 frequencies, by note |
+| `$411A` | 32 pointers to drum hits |
+
+Instruments are 6 bytes: duty (triangle: frames each note sounds, 0 = from the length
+table), first volume, pointer to an envelope, pointer to a table of bends by note. An
+envelope is a list of NRx2 values, one per frame, ending with 0. A bend is a list of
+signed values for the frequency, one per frame; `80 n` goes back `n` bytes. A drum hit
+is a list of frames, NR42 (0: no restart) and NR43, ending with 0 frames.
+
+| stream byte | meaning |
+|---|---|
+| `00`-`7E` | note, or drum hit |
+| `7F` | rest |
+| `80`-`BF` | length, by index |
+| `C0 pp pp` | instrument |
+| `C1 n` | start of a section to be played `n` times |
+| `C2` | end of the section |
+| `C3 pp pp` | continue at an address |
+| `C4` | end of the song, for all channels |
+
+Song 1 is converted with all eight melodies learned. Song 6's replacement by song 7
+is left to the caller.
 
 ## How this was checked
 
@@ -198,5 +258,9 @@ over 400 frames each. Doors to 18 different songs, the first room and two enemy
 groups for each battle song were checked in the emulator.
 
 Read from the code but not run: script opcodes, the ending's requests, sound
-effect priorities. Not established: what `$6707` counts (probably the party), and
-whether the converted samples sound right.
+effect priorities. Not established: what `$6707` counts (probably the party).
+
+The Game Boy player was compared with the same prediction for all 52 songs, through
+two repeats or to the end: every note starts on the predicted frame, volumes and
+triangle gates agree on every frame, and every frequency is the nearest possible one.
+Nobody has yet judged by ear how it sounds, least of all the imitated samples.

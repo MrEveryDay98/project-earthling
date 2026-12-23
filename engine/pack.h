@@ -24,12 +24,14 @@ enum {
     ASSET_ACTORS,
     ASSET_FRAMES,
     ASSET_SCRIPTS,
-    ASSET_ITEMS
+    ASSET_ITEMS,
+    ASSET_MUSIC
 };
 
-// Length of ASSET_START: x, y, then experience to level 2 for characters 0-7
-#define START_SIZE 12
+// ASSET_START: x, y, experience to level 2 for characters 0-7, song
 #define START_EXPERIENCE 4
+#define START_SONG 12
+#define START_SIZE 13
 
 typedef struct {
     uint8_t name[12]; // zero-terminated characters

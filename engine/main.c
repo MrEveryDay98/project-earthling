@@ -2,6 +2,7 @@
 #include <gb/gb.h>
 #include <gbdk/font.h>
 
+#include "music.h"
 #include "pack.h"
 #include "screens.h"
 #include "menu.h"
@@ -35,6 +36,7 @@ void main(void) {
     if (!pack_valid()) fatal("NO ASSET PACK");
     set_bkg_palette(TEXT_PALETTE, 1, text_palette);
     dialogue_init();
+    music_init();
     menu_start();
     world_init();
     while (1) {

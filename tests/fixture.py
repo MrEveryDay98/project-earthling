@@ -29,6 +29,7 @@ STATUE_SCRIPT = bytes((
     0x0B, 31, 0x08, 8, 0, 0x00))                 # 26-31
 LIST_CHR = 0x62
 DOOR = (103, 200, 300, 400)  # x, y, to_x, to_y
+FIRST_SONG, DOOR_SONG = 3, 5
 AREA_A, AREA_B = 1, 2
 CHR_A, CHR_B = 4, 5
 OPEN, WALL, BORROWED, FILL = 0, 1, 2, 3  # block numbers
@@ -77,6 +78,52 @@ def put_messages(prg, chr_):
                 at.to_bytes(3, "little"))
             chr_[text.SCRIPT + at:text.SCRIPT + at + len(out)] = out
             at += len(out)
+
+
+# Original test songs: number -> a pattern for each channel, None = unused.
+A4, A5 = 70, 94  # note bytes
+SONGS = {
+    FIRST_SONG: (  # 32 frames, repeated
+        bytes((0x9F, 0x01, 0x95, 0xB2, A4, 0x02, 0)),
+        None,
+        bytes((0x9F, 0x00, 0x00, 0xB2, A4, 0x9F, 0x80, 0x00, 0xB1, A5, 0x02, 0)),
+        bytes((0xC2, 0xB1, 0x43, 0x03, 0xFF, 0))),
+    DOOR_SONG: (None, bytes((0x9F, 0x20, 0x57, 0xB3, A4, 0)), None, None),
+}
+ENVELOPE = (8, 6, 5, 4)  # then the instrument's level
+BEND = (0, 1, 1, 2, 1, 0, -1, -1, -2, -1)
+
+
+def put_music(prg):
+    def put(address, data, bank=0x1C):
+        at = (bank if address < 0xA000 else 0x1D) * 0x2000 + address % 0x2000
+        prg[at:at + len(data)] = data
+
+    for note in range(2, 69):
+        period = round(1789773 / 16 / (65.406 * 2 ** ((note - 2) / 12))) - 1
+        put(0x8FEA + note * 2, period.to_bytes(2, "big"))
+    put(0x9074, bytes((4, 8, 16, 128)))  # lengths
+    put(0x8E85, struct.pack("<H", 0x8F00))
+    put(0x8F00, bytes((0x86, 0x54, 0xFF)))
+    put(0x8AB2, struct.pack("10b", *BEND))
+    put(0x89AA, bytes((0x1C, 0x05, 0x08)))  # drum hit 3
+    for address in (0x910E, 0x91FE, 0x92F8):  # all other songs are empty
+        put(address, b"\0\0" + b"\xff" * 8)
+    for address in (0x89C3, 0x89CD):
+        put(address, b"\0\0" + b"\xff" * 8, bank=0x1B)
+    at = 0xA000
+    for index, (song, channels) in enumerate(SONGS.items(), 1):
+        header = bytearray(2)
+        for pattern in channels:
+            if not pattern:
+                header += b"\xff\xff"
+                continue
+            header += struct.pack("<H", at)
+            after = (0xFFFF, at) if song == FIRST_SONG else (0, 0)
+            put(at, struct.pack("<3H", at + 6, *after) + pattern)
+            at += 6 + len(pattern)
+        put(0x90DC + song - 1, bytes((index * 10,)))
+        put(0x910E + index * 10, header)
 
 
 def build():
@@ -132,7 +179,8 @@ def build():
     struct.pack_into("<8H", prg, at + 0x100, 0x8110, 0x8140, 0x8180, 0x81C0, 0x8200,
                      0x8240, 0x8280, 0)
     x, y, to_x, to_y = DOOR
-    struct.pack_into("<4H", prg, at + 0x110, x << 6 | 1, y << 6 | 2, to_x << 6, to_y << 6 | 4)
+    struct.pack_into("<4H", prg, at + 0x110, x << 6 | 1, y << 6 | 2, to_x << 6 | DOOR_SONG,
+                     to_y << 6 | 4)
     gift = bytes((GIFT_ITEM | GIFT_FLAG >> 8 << 7, GIFT_FLAG & 255))
     for i, thing in enumerate((
             (0x10, STATUE, STATUE_SCRIPT), (0x12, WANDERER, bytes(1)),
@@ -164,7 +212,7 @@ def build():
     prg[objects.LIST_CHR + 7] = LIST_CHR
 
     struct.pack_into("<2H", prg, world.NEW_GAME_STATE + 4,
-                     (START[0] - 8) << 6 | 3, (START[1] - 7) << 6 | 4)
+                     (START[0] - 8) << 6 | FIRST_SONG, (START[1] - 7) << 6 | 4)
     prg[world.NEW_GAME_STATE + 9] = WALL
     for frame in range(8):
         struct.pack_into("<HBB", prg, world.SPRITES + frame * 4, 0x8100, 0, 0x1D)
@@ -175,4 +223,5 @@ def build():
         (0x10, 0x20, 0x10, 4, 0x18, 0x20, 0x10, 5, 0x10, 0x28, 0x12, 6, 0x18, 0x28, 0x50, 7))
     prg[world.SPRITE_PALETTES:world.SPRITE_PALETTES + 16] = bytes((15, 0x30, 0x16, 0x12) * 4)
     put_messages(prg, chr_)
+    put_music(prg)
     return NesRom(bytes(prg), bytes(chr_), 4, True)

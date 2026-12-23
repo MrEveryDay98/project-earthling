@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "actors.h"
+#include "music.h"
 #include "pack.h"
 #include "screens.h"
 #include "script.h"
@@ -44,6 +45,7 @@ typedef struct {
     uint16_t x, y;
     uint16_t to_x, to_y;
     uint8_t to_facing;
+    uint8_t song;
 } door_t;
 
 typedef struct {
@@ -224,6 +226,7 @@ static uint8_t take_door(uint16_t x, uint16_t y) {
             player_x = door->to_x;
             player_y = door->to_y;
             facing = door->to_facing;
+            world_music(door->song);
             show();
             return 1;
         }
@@ -269,6 +272,11 @@ void world_warp(uint16_t x, uint16_t y, uint8_t direction) {
     RESTORE_BANK;
 }
 
+void world_music(uint8_t song) {
+    if (song) state.song = song;
+    music_play(song);
+}
+
 void world_store(void) {
     state.x = player_x;
     state.y = player_y;
@@ -311,6 +319,7 @@ void world_init(void) {
     player_x = state.x;
     player_y = state.y;
     facing = state.facing;
+    world_music(state.song);
 }
 
 void world_run(void) {

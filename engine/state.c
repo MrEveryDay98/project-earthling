@@ -36,6 +36,7 @@ void state_new(void) {
     state.x = *(uint16_t *)start;
     state.y = *(uint16_t *)(start + 2);
     state.facing = 2; // down
+    state.song = start[START_SONG];
 }
 
 static uint16_t sum(const uint8_t *data) {

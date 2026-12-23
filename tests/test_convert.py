@@ -1,7 +1,8 @@
 import struct
 import unittest
 
-from earthling import actors, convert, dialogue, gfx, ines, items, pack, text, world
+from earthling import (actors, convert, dialogue, gfx, ines, items, music, pack, songs,
+                       text, world)
 from tests import fixture
 
 
@@ -66,9 +67,10 @@ class WorldTest(unittest.TestCase):
     def test_doors_and_start(self):
         doors = self.world.doors()
         self.assertEqual(len(doors), 64)
-        self.assertEqual(doors[7], [fixture.DOOR + (2,)])
+        self.assertEqual(doors[7], [fixture.DOOR + (2, fixture.DOOR_SONG)])
         self.assertEqual(sum(map(len, doors)), 1)
         self.assertEqual(self.world.start(), fixture.START)
+        self.assertEqual(self.world.first_song(), fixture.FIRST_SONG)
 
 
 class DialogueTest(unittest.TestCase):
@@ -132,6 +134,74 @@ class ActorsTest(unittest.TestCase):
         record = table[fixture.GIFT_ITEM * items.RECORD:][:items.RECORD]
         self.assertEqual("".join(map(text.char, record[:4])), fixture.ITEM_NAME)
         self.assertEqual(record[4:], bytes(8) + bytes((0x3F, 0, 120, 0)))
+
+
+class SongsTest(unittest.TestCase):
+    def setUp(self):
+        self.music = music.Music(fixture.build())
+        chunks = songs.pack_songs(self.music)
+        self.assertEqual([len(c) for c in chunks], [pack.BANK])  # full banks
+        self.data = bytes(0x4000) + chunks[0]
+
+    def word(self, at):
+        return self.data[at] | self.data[at + 1] << 8
+
+    def streams(self, song):
+        first, count = self.data[0x4080:0x4082]
+        self.assertEqual((first, count), (1, self.music.count))
+        table = self.word(0x4088) + (song - first) * 8
+        return [self.word(table + i * 2) for i in range(4)]
+
+    def length(self, op):  # frames, triangle gate
+        return tuple(self.data[0x4000 + (op & 63) * 2:][:2])
+
+    def test_pulse(self):
+        at = self.streams(fixture.FIRST_SONG)[0]
+        self.assertEqual(self.data[at], songs.INSTRUMENT)
+        duty, volume = self.data[self.word(at + 1):][:2]
+        envelope = self.word(self.word(at + 1) + 2)
+        self.assertEqual((duty, volume), (0x80, 0x08))
+        self.assertEqual(self.data[envelope:envelope + 6],
+                         bytes(v << 4 | 8 for v in fixture.ENVELOPE + (5,)) + b"\0")
+        self.assertEqual(self.length(self.data[at + 3])[0], 16)
+        self.assertEqual(self.data[at + 4:at + 7],
+                         bytes((fixture.A4 // 2, songs.REST, songs.GOTO)))
+        self.assertEqual(self.word(at + 7), at)
+        # 131072 / (2048 - x) Hz
+        value = self.word(0x408A + fixture.A4 // 2 * 2)
+        self.assertAlmostEqual(131072 / (2048 - value), 440, delta=1)
+
+    def test_bend(self):
+        at = self.word(self.streams(fixture.DOOR_SONG)[1] + 1)
+        at = self.word(self.word(at + 4) + fixture.A4 // 2 * 2)
+        values = struct.unpack_from("10b", self.data, at)
+        for value, offset in zip(values, fixture.BEND):
+            self.assertAlmostEqual(value, -1.17 * offset, delta=1)
+        self.assertEqual(self.data[at + 10:at + 12], bytes((songs.KEEP, 11)))
+
+    def test_unused_channels_rest(self):
+        at = self.streams(1)[0]
+        self.assertEqual(self.data[at + 1:at + 3], bytes((songs.REST, songs.GOTO)))
+        self.assertEqual(self.word(at + 3), at + 1)
+
+    def test_triangle_gates(self):
+        at = self.streams(fixture.FIRST_SONG)[2]
+        self.assertEqual(self.length(self.data[at + 3]), (16, 15))
+        self.assertEqual(self.data[self.word(at + 6)], songs.HOLD)
+        self.assertEqual([songs.gate(n) for n in (1, 2, 65, 72, 96)], [0, 1, 0, 7, 15])
+
+    def test_drums(self):
+        # Constant volume 12 until the length counter's 254 / 120 s have passed.
+        self.assertEqual(songs.drum((0x1C, 5, 8, 0)), [(127, 0xC8, 0x17), (1, 8, 0x17)])
+        # From volume 15 to 0 in 16 / 240 s, cut off after 6 / 120 s.
+        fading = songs.drum((0x00, 5, 0x38, 0))
+        self.assertEqual([s[:2] for s in fading], [(1, 0xE8), (1, 0xA8), (1, 0x68), (1, 8)])
+        # A sample's imitation comes first, but leaves a frame for the noise.
+        alone = songs.drum((0x10, 5, 0, 2))
+        self.assertEqual(alone[0][1] >> 4, 15)
+        self.assertEqual(alone[-1][1], songs.SILENT)
+        both = songs.drum((0x00, 5, 0x38, 2))
+        self.assertEqual(both, alone[:2] + fading[2:3] + alone[3:])
 
 
 class PackTest(unittest.TestCase):

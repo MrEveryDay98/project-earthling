@@ -1,7 +1,8 @@
 """Turns a parsed ROM into the asset list consumed by the engine."""
 import struct
 
-from . import actors, dialogue, gfx, items, pack
+from . import actors, dialogue, gfx, items, pack, songs
+from .music import Music
 from .text import Text
 from .world import REGIONS, TILESETS, World
 
@@ -11,8 +12,8 @@ AREA_SIZE = 33  # engine/world.c
 
 def encode_doors(doors):
     out = bytearray([len(doors)])
-    for x, y, to_x, to_y, facing in doors:
-        out += struct.pack("<4HB", x, y, to_x, to_y, facing)
+    for door in doors:
+        out += struct.pack("<4H2B", *door)
     return bytes(out)
 
 
@@ -36,7 +37,8 @@ def assets(rom):
         if doors:
             yield pack.DOORS, index, encode_doors(doors)
     yield pack.PLAYER, 0, world.player()
-    yield pack.START, 0, struct.pack("<2H8B", *world.start(), *world.first_levels())
+    yield pack.START, 0, struct.pack("<2H9B", *world.start(), *world.first_levels(),
+                                     world.first_song())
     lists, chunks = actors.pack_actors(world, pack.BANK)
     for number, records in lists.items():
         yield pack.ACTORS, number, records
@@ -49,3 +51,5 @@ def assets(rom):
     yield pack.TEXT_INDEX, 0, index
     for number, chunk in enumerate(chunks):
         yield pack.TEXT, number, chunk
+    for number, chunk in enumerate(songs.pack_songs(Music(rom))):
+        yield pack.MUSIC, number, chunk

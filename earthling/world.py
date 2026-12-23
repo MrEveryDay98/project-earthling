@@ -86,7 +86,9 @@ class World:
                 yield records
 
     def doors(self):
-        """Per object list: [(x, y, to_x, to_y, to_facing)] in metatiles."""
+        """Per object list: [(x, y, to_x, to_y, to_facing, song)].
+
+        Positions are in metatiles; song 0 keeps the current one."""
         result = []
         for records in self.object_lists():
             doors = []
@@ -94,7 +96,7 @@ class World:
                 if r[0] & 63 in DOOR_TYPES:
                     x, y, to_x, to_y = struct.unpack_from("<4H", r)
                     doors.append((x >> 6, y >> 6, to_x >> 6, to_y >> 6,
-                                  (to_y & 7) >> 1))
+                                  (to_y & 7) >> 1, to_x & 63))
             result.append(doors)
         return result
 
@@ -106,6 +108,9 @@ class World:
         """Experience to reach level 2, for characters 0-7."""
         # The game computes (level + 1)^2 * (level + 2) * growth / 256.
         return [2 * 2 * 3 * self.prg[GROWTH + i * 8] >> 8 for i in range(8)]
+
+    def first_song(self):
+        return u16(self.state, 4) & 63
 
     def player(self):
         """4 sprite palettes, 8 frames (up, right, down, left; 2 each) of four

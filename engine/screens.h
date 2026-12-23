@@ -6,6 +6,7 @@
 #define DIALOGUE_PALETTE 6
 
 void draw_text(uint8_t x, uint8_t y, const char *text);
+void world_music(uint8_t song); // 0 = keep playing
 void world_init(void); // puts the player where the state says
 // Both run until SELECT is pressed.
 void world_run(void);

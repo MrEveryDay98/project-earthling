@@ -85,18 +85,19 @@ class Model:
 
 
 class Machine:
-    def __init__(self, rom, folder, actors=False, start=None):
+    def __init__(self, rom, folder, actors=False, start=None, sound=False):
         engine = cli.compile_engine(LCC, Path(folder) / "engine")
         path = Path(folder) / "test.gbc"
         path.write_bytes(pack.link(engine, pack.build(
-            (*a[:2], struct.pack("<2H", *start)) if start and a[0] == pack.START else a
+            (*a[:2], struct.pack("<2H", *start) + a[2][4:]) if start and a[0] == pack.START else a
             for a in convert.assets(rom) if actors or a[0] != pack.ACTORS)))
-        self.path = str(path)
+        self.path, self.sound = str(path), sound
         self.model = Model(rom)
         self.switch_on()
 
     def switch_on(self):
-        self.gb = PyBoy(self.path, window="null", cgb=True, sound_emulated=False)
+        self.gb = PyBoy(self.path, window="null", cgb=True,
+                        sound_emulated=self.sound)
         self.gb.set_emulation_speed(0)
         self.gb.tick(150, False)
 
@@ -284,6 +285,67 @@ class EngineTest(unittest.TestCase):
         self.assertFalse(gb.memory[0xFF40] & 0x20)
         machine.check(self)
         machine.press("down")
+        machine.check(self)
+
+    def test_music(self):
+        machine = self.start(fixture.build(), sound=True)
+        gb = machine.gb
+        frames = []  # NR12, NR32, NR42 and NR43 after each frame
+
+        def listen(count):
+            del frames[:]
+            for _ in range(count):
+                gb.tick(1, False)
+                frames.append([gb.memory[a] for a in (0xFF12, 0xFF1C, 0xFF21, 0xFF22)])
+
+        def check_first_song():
+            pulse = [f[0] >> 4 for f in frames]
+            start = pulse.index(8, 1) - 1
+            level = fixture.ENVELOPE + (5,) * 11 + (0,) * 17
+            self.assertEqual(pulse[start + 1:start + 33], list(level), frames)
+            self.assertEqual(pulse[start + 33:start + 65], list(level))
+            # The triangle: 15 frames of 16, then 8 of 8, then a rest.
+            on = [f[1] >> 5 & 3 for f in frames][start:start + 32]
+            self.assertEqual(on, [1] * 15 + [0] + [1] * 8 + [0] * 8)
+            # Drums: a sample and a plain hit, twice.
+            drums = [tuple(f[2:]) for f in frames][start:start + 32]
+            kick = [(0xF8, 0x6F), (0xA8, 0x57)]
+            self.assertEqual(drums[:2] + drums[16:18], kick * 2)
+            self.assertEqual(drums[8:16], [(0xC8, 0x17)] * 8)
+
+        listen(100)
+        check_first_song()
+        self.assertEqual(gb.memory[0xFF11] >> 6, 2)  # duty
+        gb.button("a", 4)  # a message
+        listen(100)
+        self.assertTrue(gb.memory[0xFF40] & 0x20)
+        check_first_song()
+        gb.button("a", 4)
+        gb.tick(100, False)
+        gb.button("a", 4)
+        gb.tick(40, False)
+        gb.button("select", 5)  # the tile viewer
+        gb.tick(60, False)
+        listen(100)
+        check_first_song()
+        gb.button("select", 5)
+        gb.tick(90, False)
+
+        for _ in range(3):  # through the door, to the other song
+            machine.press("right")
+        machine.check(self)
+        self.assertEqual(gb.memory[0xFF12] >> 4, 0)
+        self.assertEqual(gb.memory[0xFF17] >> 4, 7)  # its only note lasts 128 frames
+        rises, samples, last = 0, 0, 1
+        for _ in range(10):
+            gb.tick(1, False)
+            for value in gb.sound.ndarray[:, 0]:
+                rises += value > 0 and not last
+                last = value
+                samples += 1
+        self.assertAlmostEqual(rises * 48000 / samples, 440, delta=8)
+        gb.tick(60, False)
+        self.assertEqual(gb.memory[0xFF17] >> 4, 0)  # the song has ended
         machine.check(self)
 
     @unittest.skipUnless(os.environ.get("EARTHLING_ROM"), "EARTHLING_ROM not set")

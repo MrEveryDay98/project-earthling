@@ -43,7 +43,7 @@ static uint8_t calls;
 static uint8_t triggered; // object to run next: slot + 1
 static uint8_t warp;
 static uint16_t warp_x, warp_y;
-static uint8_t warp_facing;
+static uint8_t warp_facing, warp_song;
 
 // Selecting an item also makes its price the number.
 static void select(uint8_t number) {
@@ -175,11 +175,11 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             case 0x04: for (a = next(); a; a--) vsync(); continue;
             case 0x05: case 0x06: // presence, see actors_refresh()
             case 0x5B: case 0x5C: case 0x5D: // sound effects
-            case 0x5A: // music
             case 0x51: case 0x53: case 0x61: // healing: nothing can hurt yet
                 pc++;
                 continue;
             case 0x55: continue; // resting
+            case 0x5A: world_music(next()); continue;
             case 0x1F: dialogue_show_cash(); continue;
             case 0x17: pc += 2; continue; // part of the saved game
             case 0x08: dialogue_show(next16()); continue;
@@ -303,7 +303,9 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             case 0x4F: fail = actor->r.x != actor->home_x || actor->r.y != actor->home_y; break;
             case 0x3D: // packed like a door's destination
                 warp = 1;
-                warp_x = next16() >> 6;
+                value = next16();
+                warp_x = value >> 6;
+                warp_song = (uint8_t)value & 63;
                 value = next16();
                 warp_y = value >> 6;
                 warp_facing = ((uint8_t)value & 7) >> 1;
@@ -338,6 +340,9 @@ uint8_t script_run(uint8_t number, uint8_t event, uint8_t player_facing) BANKED 
     }
     shown = dialogue_is_open();
     finish();
-    if (warp) world_warp(warp_x, warp_y, warp_facing);
+    if (warp) {
+        world_music(warp_song);
+        world_warp(warp_x, warp_y, warp_facing);
+    }
     return shown || warp;
 }

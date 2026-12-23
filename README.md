@@ -47,29 +47,29 @@ Other commands: `inspect ROM` describes a dump and prints its hash;
 
 Working: tiles, colours, the whole world map, area palettes, collision, doors,
 the walking player, people and objects (standing, wandering, blocking), talking
-to them, gift boxes and the dialogue window. The script is re-wrapped from 22 to
-18 columns at build time.
+to them, gift boxes, the dialogue window and music. The script is re-wrapped from
+22 to 18 columns at build time.
 
 Conversations run the source game's own scripts, including yes/no questions,
-story flags (people appear and disappear with them), items and money. A script
-stops early when it reaches something the engine cannot do yet: shops and other
-menus, choosing a character or an amount, battles, characters walking in
-cutscenes, party members joining, vehicles, storage, the bank and saving.
+story flags (people appear and disappear with them), items, money, shops, the
+bank, storage and saving (one slot, on the cartridge). A script stops early when
+it reaches something the engine cannot do yet: battles, characters walking in
+cutscenes, party members joining and vehicles.
 
-Decoded but not in the engine yet: music.
+All 52 songs are converted. The first room, doors and scripts choose the song;
+battles don't yet. The two drum samples are imitated with noise.
 
 Not working yet: trembling objects, character names in messages, the credits,
-the command menu, battles, sound effects and saving. Map pieces that change with
-the story stay in their new-game state, and doors the story locks are always
-open.
+the command menu, battles, gaining experience and sound effects. Map pieces that
+change with the story stay in their new-game state, and doors the story locks are
+always open.
 
 ## Layout
 
 - `earthling/`: the converter. `world.py`, `objects.py`, `text.py` and `music.py`
-  decode the ROM, `items.py` and `actors.py` prepare the item
-  table and map objects,
-  `dialogue.py` re-wraps the script, `convert.py` lists the assets, `pack.py`
-  links them behind the engine.
+  decode the ROM, `items.py`, `actors.py` and `songs.py` prepare the item table,
+  map objects and songs, `dialogue.py` re-wraps the script, `convert.py` lists the
+  assets, `pack.py` links them behind the engine.
 - `engine/`: the GBDK engine. All code stays in bank 0; assets start at bank 4.
 - `docs/`: the source ROM's data formats.
 

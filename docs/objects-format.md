@@ -232,11 +232,12 @@ Bit 6 affects the player's following movement **[?]**.
 ### In the port
 
 `engine/script.c` runs this bytecode as it is. A script ends at the first opcode
-it does not support: 0F, 18, 1C, 20-22, 24, 2A-2C, 2F, 30, 39, 3B, 3C, 3E,
-41-44, 46-4E, 56, 57, 59, 5F, 62-64 and 66-6B. These differ from the source:
+it does not support: 3B, 3C, 3E, 41-44, 46-4E, 59, 5F, 62-64 and
+66-6B. These differ from the source:
 
 - 50, 52, 54, 60: everybody is at full strength, healthy and at level 1.
-- 1F, 51, 53, 55, 61: no visible effect. 5A-5D: silent. 17: ignored.
+- 1F, 51, 53, 55, 61: no visible effect. 5B-5D: silent. 17: ignored.
+- 57: gives the experience needed for level 2, as nobody has gained any.
 - 0C, 0D: never raised, as there is no menu to use PSI or items from.
 - 09, 37: B counts as "no" and "cancel".
 
@@ -247,7 +248,8 @@ no text.
 
 128 entries of 8 bytes at PRG 0x1800, decoded by `items.py`: u16 name address
 (PRG bank 0 at 0x8000, ended by 0, at most 11 characters), flags, three bytes
-used in battle and by the item's effect, u16 price. Only the name is used so far.
+used in battle and by the item's effect, u16 price. Flag bit 7 marks items that
+cannot be sold.
 
 ## Coverage
 

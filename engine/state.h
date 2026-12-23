@@ -17,6 +17,7 @@ typedef struct {
     uint32_t account; // money in the bank
     uint16_t x, y; // the player
     uint8_t facing;
+    uint8_t song;
 } state_t;
 
 extern state_t state;
