@@ -1,0 +1,9 @@
+# Never commit game ROMs, extracted assets, or builds made from them.
+*.nes
+*.unf
+*.gb
+*.gbc
+*.sav
+*.png
+build/
+__pycache__/

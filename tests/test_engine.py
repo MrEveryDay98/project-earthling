@@ -1,0 +1,159 @@
+"""Runs the built ROM in PyBoy. Needs GBDK-2020 (GBDK_HOME) and pyboy.
+
+Set EARTHLING_ROM to your own dump to walk the real world as well.
+"""
+import os
+import random
+import tempfile
+import unittest
+from pathlib import Path
+
+from earthling import __main__ as cli
+from earthling import convert, ines, pack, world
+from tests import fixture
+
+try:
+    from pyboy import PyBoy
+    LCC = cli.find_lcc(None)
+except (ImportError, RuntimeError) as error:
+    raise unittest.SkipTest(str(error))
+
+STEPS = {"up": (0, -1), "right": (1, 0), "down": (0, 1), "left": (-1, 0)}
+
+
+class Model:
+    """Independent reading of the converted data, straight from the assets."""
+
+    def __init__(self, rom):
+        self.a = {(k, i): blob for k, i, blob in convert.assets(rom)}
+        self.doors = world.World(rom).doors()
+        self.x, self.y = world.World(rom).start()
+        self.sector = self.sector_at(self.x, self.y)
+
+    def sector_at(self, x, y):
+        region = self.a.get((pack.REGION, y >> 7)) if 0 <= x < 1024 else None
+        at = 0x2000 + (y >> 4 & 7) * 256 + (x >> 4) * 4
+        return region and region[at:at + 4]
+
+    def cell(self, x, y):
+        area = self.sector[0]
+        block = self.a[pack.AREA, area][32]
+        sector = self.sector_at(x, y)
+        if sector and sector[0] == area:
+            block = self.a[pack.REGION, y >> 7][(y >> 2 & 31) * 256 + (x >> 2)]
+        half = block >> 6
+        tileset = self.a[pack.TILESET, self.sector[2 + half]]
+        at = (block & 63) * 16 + (y & 3) * 4 + (x & 3)
+        ident, palette = tileset[at], tileset[0x400 + at]
+        half ^= ident >> 7
+        tileset = self.a[pack.TILESET, self.sector[2 + half]]
+        ident &= 127
+        tiles = [t + 64 * half for t in tileset[0x800 + ident * 4:][:4]]
+        return tiles, palette, tileset[0xA00 + ident]
+
+    def step(self, key):
+        """Returns True when a door was taken."""
+        x, y = self.x + STEPS[key][0], self.y + STEPS[key][1]
+        for door in self.doors[self.sector[1]]:
+            if door[:2] == (x, y):
+                self.x, self.y = door[2:4]
+                self.sector = self.sector_at(self.x, self.y)
+                return True
+        t, h = self.cell(x, y)[2], self.cell(self.x, self.y)[2]
+        if key == "up":
+            stop = t & 0x16 or h & 9
+        elif key == "down":
+            stop = t & 0x19 or h & 6
+        else:
+            near, far = (0x1C, 3) if key == "right" else (0x13, 12)
+            stop = t & 0x30 == 0x10 or t & 0x20 and t & near or h & 0x20 and h & far
+        if not stop:
+            self.x, self.y = x, y
+            new = self.sector_at(x, y)
+            if new and new[0] == self.sector[0]:
+                self.sector = new
+        return False
+
+
+class Machine:
+    def __init__(self, rom, folder):
+        engine = cli.compile_engine(LCC, Path(folder) / "engine")
+        path = Path(folder) / "test.gbc"
+        path.write_bytes(pack.link(engine, pack.build(convert.assets(rom))))
+        self.gb = PyBoy(str(path), window="null", cgb=True, sound_emulated=False)
+        self.gb.set_emulation_speed(0)
+        self.model = Model(rom)
+        self.gb.tick(150, False)
+
+    def press(self, key):
+        self.gb.button_press(key)
+        self.gb.tick(4, False)
+        self.gb.button_release(key)
+        took_door = self.model.step(key)
+        self.gb.tick(90 if took_door else 30, False)
+        return took_door
+
+    def check(self, test):
+        """Everything on screen must match the model at the model's position."""
+        gb, m = self.gb, self.model
+        where = (m.x, m.y)
+        test.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]),
+                         ((m.x * 16 - 80) & 255, (m.y * 16 - 72) & 255), where)
+        for y in range(m.y - 5, m.y + 5):
+            for x in range(m.x - 5, m.x + 5):
+                tiles, palette, _ = m.cell(x, y)
+                at = 0x9800 + (y & 15) * 64 + (x & 15) * 2
+                spots = (at, at + 1, at + 32, at + 33)
+                test.assertEqual([gb.memory[0, a] for a in spots], tiles, (where, x, y))
+                test.assertEqual([gb.memory[1, a] for a in spots], [8 | palette] * 4,
+                                 (where, x, y))
+        for half in (0, 1):
+            bank = m.sector[2 + half]
+            page = m.a[pack.CHR, bank >> 2][(bank & 3) * 0x400:][:0x400]
+            at = 0x9000 + half * 0x400
+            test.assertEqual(bytes(gb.memory[1, at:at + 0x400]), page, where)
+
+
+class EngineTest(unittest.TestCase):
+    def start(self, rom):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        machine = Machine(rom, folder.name)
+        self.addCleanup(lambda: machine.gb.stop(save=False))
+        return machine
+
+    def test_synthetic_world(self):
+        machine = self.start(fixture.build())
+        machine.check(self)
+        for key in ("down", "down", "down", "down", "right", "right", "up"):
+            machine.press(key)
+            machine.check(self)
+        machine = self.start(fixture.build())
+        self.assertEqual([machine.press("right") for _ in range(3)], [False, False, True])
+        self.assertEqual((machine.model.x, machine.model.y), fixture.DOOR[2:])
+        machine.check(self)
+        machine.gb.button("select", 5)  # to the tile viewer and back
+        machine.gb.tick(60, False)
+        machine.gb.button("select", 5)
+        machine.gb.tick(90, False)
+        machine.check(self)
+
+    @unittest.skipUnless(os.environ.get("EARTHLING_ROM"), "EARTHLING_ROM not set")
+    def test_real_world_random_walk(self):
+        rom = ines.parse(Path(os.environ["EARTHLING_ROM"]).read_bytes())
+        world.check_supported(rom)
+        machine = self.start(rom)
+        chooser = random.Random(int(os.environ.get("EARTHLING_SEED", "1")))
+        key, doors, places = "left", 0, set()
+        machine.check(self)
+        for _ in range(400):
+            if chooser.random() < 0.3:
+                key = chooser.choice(list(STEPS))
+            doors += machine.press(key)
+            places.add((machine.model.x, machine.model.y))
+            machine.check(self)
+        print(f"\nwalked {len(places)} distinct cells, {doors} doors")
+
+
+if __name__ == "__main__":
+    unittest.main()
