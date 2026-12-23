@@ -34,14 +34,18 @@ TELLER_SCRIPT = bytes((
     0x08, 8, 0, 0x00))                                               # 50-53
 TRIGGER = (101, 204)  # invisible, inside a wall; speaks when walked into
 SOUP, STICK, CLUB, WHISTLE, FEATHER, CHART, CRUMBS = range(20, 27)
-MEND = items.PSI + 8
+MEND, HOP = items.PSI + 8, items.PSI + 9
 # name, flags, equipment, field action, battle action, price
 GOODS = {
     SOUP: ("Soup", 0x7F, 0, 0x0B, 0, 8), STICK: ("Stick", 0x01, 5, 0, 0, 30),
     CLUB: ("Club", 0x01, 9, 0, 0, 40), WHISTLE: ("Whistle", 0x81, 0, 0x01, 0, 0),
     FEATHER: ("Feather", 0x01, 0, 0x1E, 0, 0), CHART: ("Chart", 0x01, 0, 0x22, 0, 0),
-    CRUMBS: ("Crumbs", 0x01, 0, 0x1F, 0, 0), MEND: ("Mend", 1, 0xFF, 0x27, 0, 3 << 8)}
+    CRUMBS: ("Crumbs", 0x01, 0, 0x1F, 0, 0), MEND: ("Mend", 1, 0xFF, 0x27, 0, 3 << 8),
+    HOP: ("Hop", 1, 0xFF, 0x26, 0, 2 << 8)}
 FEATHER_TO = (300, 400)
+# Places to hop to: their names, positions and facings.
+PLACES = {0: ("Hill", (260, 330), 4), 3: ("Lake", (300, 420), 2), 5: ("Moon", (200, 380), 0)}
+SOOT_TILES = 0xEC
 HERBS, VARIATION = 7, 10
 # Talking to the statue: a question; yes reveals the ghost and states a number.
 STATUE_SCRIPT = bytes((
@@ -55,7 +59,8 @@ CLERK_SCRIPT = bytes((0x0A, 12, 0x66, 0x08, 10, 0, 0x00))  # asks the player's n
 # A stage of its own, all in area B.
 GUIDE = (200, 300)  # leads the player along a path
 GUIDE_PATH = bytes((0x72, 2, 0x30, 3, 0x32, 2, 0xF6, 1, 0))
-GUIDE_SCRIPT = bytes((0x0A, 14, 0x3E, 0x00, 0x87, 0x08, 8, 0, 0x00))
+GUIDE_SCRIPT = bytes((0x0A, 18, 0x3E, 0x00, 0x87, 0x08, 8, 0,
+                      0x10, 235, 0x10, 237, 0x00))  # opens two of the places
 # Two members join, or the first of them leaves. Joining goes on to select a
 # character who is not in the party.
 JOINER, JOINED = (239, 302), 10
@@ -241,12 +246,12 @@ def put_music(prg):
         put(0x910E + index * 10, header)
 
 
-def character(bag=(), sprites=4, frames=0x8000):
+def character(bag=(), sprites=4, frames=0x8000, psi=0x80):
     """A character's record. HP 15 of 40, PP 5 of 9, one healing PSI, drawn like
     the actors by default."""
     return (struct.pack("<3x4H6B3B2H5xBH", 40, 9, 11, 12, 13, 14, 15, 16, 17, 1, 0, 0, 0, 15, 5,
                         sprites, frames)
-            + bytes(bag).ljust(16, b"\0") + bytes((0, 0x80)).ljust(16, b"\0"))
+            + bytes(bag).ljust(16, b"\0") + bytes((0, psi)).ljust(16, b"\0"))
 
 
 # The large one: 5 rows of 2 sprites, with other tiles for every other frame. The
@@ -361,6 +366,8 @@ def put_ride(prg):
             + bytes((0x12, 5, 0x90, 2, 0)) + place(RIDE_TO))
     prg[0x25E00:0x25E00 + len(ride)] = ride
     GOODS[TICKET] = ("Ride", *place(RIDE_FROM), 0)
+    for i, (name, position, facing) in PLACES.items():
+        GOODS[0x80 + i] = (name, *place(position, facing), 0)
 
 
 def build():
@@ -499,6 +506,7 @@ def build():
                          0x8100, opened * 8, 0x1D)
     for entry, tiles in zip(objects.SPARKS, (SPARK_TILE, STONE_TILES)):
         struct.pack_into("<HBB", prg, world.SPRITES + entry - 0x8000, 0x8100, tiles, 0x1D)
+    struct.pack_into("<HBB", prg, world.SPRITES + objects.SOOT - 0x8000, 0x8100, SOOT_TILES, 0x1D)
     prg[world.SPRITES + 0x100:world.SPRITES + 0x110] = bytes(
         (0x10, 0x20, 0x10, 4, 0x18, 0x20, 0x10, 5, 0x10, 0x28, 0x12, 6, 0x18, 0x28, 0x50, 7))
     prg[world.SPRITE_PALETTES:world.SPRITE_PALETTES + 16] = bytes((15, 0x30, 0x16, 0x12) * 4)

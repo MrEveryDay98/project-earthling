@@ -112,15 +112,26 @@ void effect_leave(uint8_t how) BANKED {
     set_sprite_palette(0, 8, kept + COLORS / 2);
 }
 
-// A NES colour is a hue and 16 times its brightness, which goes down by one.
-void effect_darken(void) BANKED {
-    static palette_color_t nes[64];
-    uint8_t i, n;
+static palette_color_t nes[64]; // all colours: a hue and 16 times the brightness
+
+static void keep_nes(void) {
     keep();
     pack_read(ASSET_RULES, 0, RULES_COLORS, nes, sizeof(nes));
+}
+
+static uint8_t number_of(palette_color_t color) {
+    uint8_t n;
+    for (n = 63; n && nes[n] != color; n--);
+    return n;
+}
+
+// The brightness goes down by one.
+void effect_darken(void) BANKED {
+    uint8_t i, n;
+    keep_nes();
     for (i = 0; i != MAP_COLORS; i++) {
         if (i == 14) continue; // used by the original's windows
-        for (n = 63; n && nes[n] != kept[i]; n--);
+        n = number_of(kept[i]);
         kept[i] = nes[n < 16 ? 15 : n - 16];
     }
     tint(0, 0, MAP_COLORS);
@@ -128,16 +139,37 @@ void effect_darken(void) BANKED {
 
 void effect_shake(void) BANKED {
     uint8_t i;
+    world_margin();
     for (i = 0; i != 16; i++) {
         SCX_REG ^= 4;
         wait(2);
     }
 }
 
+void effect_crash(void) BANKED {
+    static palette_color_t before[COLORS];
+    uint8_t i;
+    if (soft()) return;
+    world_margin();
+    keep_nes();
+    for (i = 0; i != COLORS; i++) {
+        before[i] = kept[i];
+        kept[i] = nes[kept[i] ? number_of(kept[i]) & 0x30 : 0]; // black has many numbers
+    }
+    tint(0, 0, COLORS);
+    for (i = 0; i != 8; i++) {
+        SCX_REG ^= 4;
+        wait(1);
+    }
+    for (i = 0; i != COLORS; i++) kept[i] = before[i];
+    tint(0, 0, COLORS);
+}
+
 uint8_t effect_quake(void) BANKED {
     static palette_color_t before[MAP_COLORS];
     uint8_t i, keys = 0;
     if (!event_flag(QUAKES) || (rand() & 0xC0)) return 0;
+    world_margin();
     keep();
     for (i = 0; i != MAP_COLORS; i++) before[i] = kept[i];
     effect_darken();
@@ -229,7 +261,7 @@ static void turn_all(uint8_t by) {
 
 static void sway(void) {
     uint8_t i;
-    for (i = 0; i != SINGERS; i++) {
+    for (i = 1; i != SINGERS; i++) {
         actors[i].offset_x = actors_sway_x;
         actors[i].offset_y = actors_sway_y;
     }

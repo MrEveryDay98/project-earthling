@@ -67,7 +67,7 @@ def pack_figures(world, chunks, chunk_size):
     """Adds the party's and the vehicles' frames to the frame chunks.
 
     Returns a table of frame chunk, hardware sprites and offset, for each of the
-    7 characters able and then fainted, the vehicles, and opcode 6A. Characters
+    7 characters able and then fainted, the vehicles, opcode 6A, and soot. Characters
     have 8 frames like actors, and the large one 8 more with the other leg;
     vehicles have two for each of 8 facings.
     """
@@ -89,6 +89,7 @@ def pack_figures(world, chunks, chunk_size):
             prg, entries, objects.VEHICLE_SPRITES, 1)))
     figures.append((4, _figure(
         prg, [SPRITES + pointer - 0x8000 for pointer in objects.SPARKS], 4, 0)))
+    figures.append((4, _figure(prg, [SPRITES + objects.SOOT - 0x8000], 4, 0)))
     table = bytearray()
     for sprites, blob in figures:
         if len(chunks[-1]) + len(blob) > chunk_size:

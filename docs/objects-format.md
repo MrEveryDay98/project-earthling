@@ -228,7 +228,8 @@ instruction chose.
 | 68 | 1 | show 0x34, 0x38 and 0x30 for a frame each, 20 times |
 | 69 | 1 | shake the picture sideways by 4 pixels, 16 times |
 | 6A | 1 | sparks, then something appears, see below **[run]** |
-| 56, 6B | 1 | special scenes **[?]** |
+| 56 | 1 | write the game to the slot in use; the scripts that save do 57 first |
+| 6B | 1 | nothing: calls an empty routine **[code]** |
 | 07, 0E, 5E | 1 | unused: the handler loops forever |
 
 ### Paths (3E)
@@ -336,9 +337,9 @@ After 3, 6 and 7 the party arrives behind each other, not on one place. **[run]*
 
 ### In the port
 
-`engine/script.c` runs this bytecode as it is. A script ends at the first opcode
-it does not support: 6B. `engine/motion.c` moves the
-party and everything on paths, and `engine/effects.c` has the palette effects.
+`engine/script.c` runs this bytecode as it is, with every opcode that maps use.
+`engine/motion.c` moves the party and everything on paths, and `engine/effects.c`
+has the palette effects.
 These differ from the source:
 
 - 1F: shown in the window's border. 5B-5D: silent.

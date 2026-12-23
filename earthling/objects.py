@@ -47,6 +47,7 @@ VEHICLES = (  # aeroplane, tank, boat, front and rear of the train
     (0x8A28, (20, 20, 28, 4, 4, 0, 12, 16), (0, 4)),
     (0x8A28, (16, 20, 28, 4, 0, 0, 12, 16), (0, 4)))
 SPARKS = 0x99F8, 0x99FC  # opcode 6A: a spark, then what is left there
+SOOT = 0x8180  # everybody after a failed teleport
 
 # Script instruction sizes in bytes, opcode included, for opcodes 0x00-0x6B.
 OPCODE_SIZES = bytes.fromhex(

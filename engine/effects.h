@@ -16,6 +16,7 @@ void effect_appear(uint16_t from, const uint16_t *colours) BANKED;
 void effect_darken(void) BANKED; // the map, by a quarter each time
 void effect_flash(void) BANKED;
 void effect_shake(void) BANKED;
+void effect_crash(void) BANKED; // grey and shaking; nothing with soft flashes
 void effect_melody(uint8_t frames) BANKED;
 void effect_sparks(uint8_t number) BANKED; // from an actor
 void effect_concert(void) BANKED; // the party sings and dances

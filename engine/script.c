@@ -435,6 +435,7 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             case 0x67: effect_darken(); continue;
             case 0x68: effect_flash(); continue;
             case 0x69: effect_shake(); continue;
+            case 0x6B: continue; // does nothing in the source either
             case 0x64: effect_concert(); continue;
             case 0x6A: effect_sparks(running); sparks = 1; continue;
             case 0x3F: triggered = next() + 1; continue;

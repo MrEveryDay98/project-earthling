@@ -107,16 +107,16 @@ def engine():
 
 class Machine:
     def __init__(self, rom, folder, actors=False, start=None, sound=False, bag=None,
-                 title=False, soft=False):
+                 title=False, soft=False, psi=0x80):
         path = Path(folder) / "test.gbc"
         assets = {a[:2]: a[2] for a in convert.assets(rom, soft) if actors or a[0] != pack.ACTORS}
         if not title:  # then the engine starts in the world
             del assets[pack.PICTURE, 2]
         if start:
             assets[pack.START, 0] = struct.pack("<2H", *start) + assets[pack.START, 0][4:]
-        if bag:
+        if bag or psi != 0x80:
             assets[pack.CHARACTERS, 0] = (
-                fixture.character(bag) + assets[pack.CHARACTERS, 0][64:])
+                fixture.character(bag or (), psi=psi) + assets[pack.CHARACTERS, 0][64:])
         path.write_bytes(pack.link(engine(), pack.build((*a, b) for a, b in assets.items())))
         self.path, self.sound = str(path), sound
         self.model = Model(rom)
@@ -705,6 +705,56 @@ class EngineTest(unittest.TestCase):
         self.assertIsNone(self.answer(gb, "a"))
         self.answer(gb, "up")
         self.assertAt(gb, (x + 1, y - 4))  # free again
+
+    def teleport(self, soft=False):
+        """Lets the guide open two places, and chooses the PSI from the menu."""
+        x, y = fixture.GUIDE
+        gb = self.start(fixture.build(), actors=True, start=(x, y + 1), psi=0xC0, soft=soft).gb
+        self.answer(gb, "up", "a", "a", "a")
+        self.answer(gb, "start", "down", "a", "down", "a")
+        cursor = text.char(0xFF)
+        self.assertEqual(self.rows(gb, 1, 3), [cursor + "Lake", " Moon", ""])
+        self.answer(gb, "b")  # back to the list
+        self.assertEqual(self.rows(gb, 1, 3), [
+            cursor + "Mend" + " " * 11 + "3", " Hop" + " " * 12 + "2", ""])
+        return gb, (x + 1, y - 3)
+
+    def test_teleport(self):
+        gb, _ = self.teleport()
+        self.answer(gb, "b", "b", "up", "start", "down", "a", "down", "a")
+        self.assertEqual(self.answer(gb, "down", "a")[0], "Trying.")
+        gb.button("a", 4)
+        lines = [gb.memory[0xFF42] for _ in range(300) if not gb.tick(1, False) or True]
+        steps = [(a - b) & 255 for a, b in zip(lines, lines[1:])]
+        self.assertEqual(steps[8:40].count(2), 32)
+        self.assertIn(16, steps)
+        gb.tick(200, False)
+        x, y = fixture.PLACES[5][1]
+        self.assertAt(gb, (x, y - 23))
+        self.assertEqual(self.answer(gb, "start") and self.rows(gb, 7, 1)[0].split()[-1], "3")
+
+    def test_failed_teleport(self):
+        soot = fixture.SOOT_TILES + 4 - 128
+        for soft in (False, True):
+            gb, (x, y) = self.teleport(soft)
+            before = self.palettes(gb)
+            self.answer(gb, "b", "b", "right", "right")  # the guide is in the way
+            x += 2
+            self.assertAt(gb, (x, y))
+            self.answer(gb, "start", "down", "a", "down", "a", "a")
+            gb.button("a", 4)
+            other, scrolls = 0, set()
+            for _ in range(60):
+                gb.tick(1, False)
+                other += self.palettes(gb) != before
+                scrolls.add(gb.memory[0xFF43])
+            self.assertIn(other, (0,) if soft else range(7, 11))
+            self.assertEqual(len(scrolls), 1 if soft else 2)
+            self.assertIn(soot, self.tiles(gb))
+            self.assertAt(gb, (x, y))
+            self.answer(gb, "down")
+            self.assertNotIn(soot, self.tiles(gb))
+            self.assertAt(gb, (x, y))
 
     def test_party(self):
         x, y = fixture.JOINER

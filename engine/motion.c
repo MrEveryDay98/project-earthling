@@ -10,6 +10,7 @@
 #include "actors.h"
 #include "battle.h"
 #include "effects.h"
+#include "music.h"
 #include "pack.h"
 #include "screens.h"
 #include "script.h"
@@ -36,6 +37,7 @@
 #define ROBOT_FRAMES (8 * ROBOT_SPRITES * 4) // bytes for one leg; the other's follow
 #define NO_PARTY 255 // the event flag that keeps the party out of the picture
 #define CHR_VEHICLES 0x74
+#define FIGURE_SOOT 20 // in the asset, after opcode 6A's
 #define ROUTES_CHUNK 2 // of the scripts, where the train's routes are
 #define ROUTES 0x1DE6
 
@@ -575,4 +577,115 @@ void motion_ride(uint8_t new_vehicle, uint8_t argument) BANKED {
 
 void motion_land(void) BANKED {
     height = LANDING;
+}
+
+// PSI Teleport
+
+#define RUN 45 // steps, of which the first few are left out at the start
+#define RUN_START 5
+#define RUN_THROUGH 40 // from here on, through everything
+#define RUN_OUT 10 // more steps, out of the picture
+
+// One step of the run, which gets faster with its number. Returns 0 if it is
+// blocked. Doors and people count as walls.
+static uint8_t dash(uint8_t direction, uint8_t step) {
+    static const uint8_t from[] = {40, 28, 20, 14, 10, 5, 0}, pace[] = {16, 8, 6, 4, 3, 2, 1};
+    uint8_t i;
+    for (i = 0; step < from[i]; i++) {}
+    PLAYER.pace = pace[i];
+    way = direction;
+    if (step < RUN_THROUGH) {
+        finished = 1; // stay out of doors
+        walk();
+        at_door = 0;
+    } else {
+        PLAYER.r.facing = facings[way];
+    }
+    if (way & NOWHERE) {
+        world_advance(0, 0);
+        return 0;
+    }
+    move_followers(0);
+    world_advance(way_x[way], way_y[way]);
+    return 1;
+}
+
+// Everybody goes on the way of their last step, twice as fast as the camera.
+static void leave(const uint8_t *ways) {
+    uint8_t i, j;
+    for (i = 0; i != RUN_OUT; i++) {
+        for (j = 1; j != PARTY; j++) {
+            if (!figures[j] || (ways[j] & NOWHERE)) continue;
+            shift(&actors[j], ways[j]);
+            actors[j].r.x += way_x[ways[j]];
+            actors[j].r.y += way_y[ways[j]];
+        }
+        actors_sway_x += way_x[way] << 4;
+        actors_sway_y += way_y[way] << 4;
+        world_advance(way_x[way], way_y[way]);
+    }
+}
+
+static void crash(void) {
+    uint8_t i, keys, before = 0xFF, facing[PARTY];
+    figure_t soot;
+    sound_play(SOUND_NOISE + 2);
+    pack_read(ASSET_PLAYER, 1, FIGURE_SOOT * sizeof(soot), &soot, sizeof(soot));
+    for (i = 0; i != PARTY; i++) {
+        facing[i] = actors[i].r.facing;
+        if (!figures[i] || figures[i] >= ROBOT) continue; // nor who has fainted
+        actors[i].r.sprites = soot.sprites;
+        actors[i].r.chunk = soot.chunk;
+        actors[i].r.frames = soot.frames;
+        actors[i].r.facing = UP;
+    }
+    actors_redraw();
+    effect_crash();
+    while (1) { // until a key is pressed
+        keys = joypad();
+        if (keys & ~before) break;
+        before = keys;
+        vsync();
+    }
+    for (i = 0; i != PARTY; i++) actors[i].r.facing = facing[i];
+    motion_return();
+}
+
+void motion_teleport(uint16_t x, uint16_t y) BANKED {
+    // For the D-pad's bits: right, left, up, down
+    static const uint8_t ways[16] = {
+        NOWHERE, 2, 6, NOWHERE, 0, 1, 7, NOWHERE, 4, 3, 5, NOWHERE, NOWHERE, NOWHERE, NOWHERE, NOWHERE};
+    uint8_t i, wanted, last[PARTY], direction = PLAYER.r.facing << 1, next = direction;
+    uint16_t blue;
+    music_play(0x3F);
+    sound_play(SOUND_BOTH + 1);
+    motion_party();
+    for (i = RUN_START; i != RUN; i++) {
+        memcpy(last, last_way, sizeof(last));
+        if (!dash(direction, i)) {
+            crash();
+            break;
+        }
+        direction = next; // steering takes effect a step later
+        wanted = ways[joypad() & 15];
+        if (wanted != NOWHERE && wanted != (next ^ 4)) next = wanted;
+    }
+    if (i == RUN) {
+        leave(last);
+        sound_play(SOUND_TRIANGLE + 1);
+        pack_read(ASSET_RULES, 0, RULES_COLORS + 0x22 * sizeof(blue), &blue, sizeof(blue));
+        screen_hide(blue);
+        for (i = 20; i; i--) vsync();
+        actors_sway_x = actors_sway_y = 0;
+        state.song = (uint8_t)x & 63;
+        world_warp(x >> 6, y >> 6, ((uint8_t)y & 7) >> 1);
+        direction = PLAYER.r.facing << 1;
+        for (i = RUN + 1; i; ) {
+            i -= 2;
+            dash(direction, i);
+        }
+    }
+    PLAYER.pace = 1;
+    finished = 0;
+    music_play(state.song);
 }

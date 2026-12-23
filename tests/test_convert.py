@@ -143,7 +143,7 @@ class ActorsTest(unittest.TestCase):
         chunks = [b"x" * 0x3F80]
         table = actors.pack_figures(world.World(fixture.build()), chunks, 0x4000)
         figures = [struct.unpack_from("<2BH", table, i) for i in range(0, len(table), 4)]
-        self.assertEqual(len(figures), 2 * objects.CHARACTER_COUNT + len(objects.VEHICLES) + 1)
+        self.assertEqual(len(figures), 2 * objects.CHARACTER_COUNT + len(objects.VEHICLES) + 2)
         self.assertEqual(figures[0], (0, 4, 0x3F80))
         self.assertEqual(figures[1], (1, 4, 0))  # the first chunk is full
         self.assertEqual(chunks[0][-128:-112], bytes((
@@ -162,6 +162,8 @@ class ActorsTest(unittest.TestCase):
         chunk, sprites, at = figures[19]
         self.assertEqual((sprites, chunks[chunk][at + 2], chunks[chunk][at + 18]),
                          (4, fixture.SPARK_TILE + 4 - 128, fixture.STONE_TILES + 4 - 128))
+        chunk, sprites, at = figures[20]
+        self.assertEqual((sprites, chunks[chunk][at + 2]), (4, fixture.SOOT_TILES + 4 - 128))
 
     def test_colors_are_distinct(self):
         # Those that the engine may have to darken: all but the blacks.

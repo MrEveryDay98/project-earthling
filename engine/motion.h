@@ -34,6 +34,9 @@ void motion_flee(uint8_t actor) BANKED;
 // of eight, or for the train the number of its route.
 void motion_ride(uint8_t vehicle, uint8_t argument) BANKED;
 void motion_land(void) BANKED; // begins an aeroplane's landing
+// PSI Teleport, to a place packed like a door's destination. The party has to
+// run up to it, and the player may steer; if anything is in the way, it fails.
+void motion_teleport(uint16_t x, uint16_t y) BANKED;
 // Moves everybody until the player is free again (returns 0) or a script is due
 // (returns its actor): from motion_resume, or from its start if that is 0.
 uint8_t motion_run(void) BANKED;

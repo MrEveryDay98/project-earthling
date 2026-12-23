@@ -262,12 +262,16 @@ void world_advance(int8_t dx, int8_t dy) {
         PLAYER.offset_x = -(dx << 4);
         PLAYER.offset_y = -(dy << 4);
         enter_sector(0);
-        if (dx) draw_edge(dx > 0 ? RIGHT : LEFT);
+        if (dx) {
+            draw_edge(dx > 0 ? RIGHT : LEFT);
+            // The next frame would begin while half of the sprites are moved.
+            if (PLAYER.pace > 6) vsync();
+        }
     }
     present();
     // Both edges in one frame take too long. This one cannot be seen yet.
     if (dy) draw_edge(dy > 0 ? DOWN : UP);
-    for (i = PLAYER.pace; i != 16; i += PLAYER.pace) present();
+    for (i = PLAYER.pace; i < 16; i += PLAYER.pace) present();
     RESTORE_BANK;
 }
 
@@ -294,6 +298,14 @@ void world_warp(uint16_t x, uint16_t y, uint8_t direction) {
 void world_return(void) {
     KEEP_BANK;
     show(1);
+    RESTORE_BANK;
+}
+
+void world_margin(void) {
+    KEEP_BANK;
+    uint8_t i;
+    for (i = 0; i != VIEW; i++)
+        draw_cell(PLAYER.r.x + VIEW - VIEW_BEFORE, PLAYER.r.y - VIEW_BEFORE + i);
     RESTORE_BANK;
 }
 

@@ -71,8 +71,8 @@ and walk behind the player, and the train, aeroplane, tank and boat work. So do 
 concert and the scenes with melodies.
 
 START opens the command menu: goods, PSI and state. Every item and PSI has its
-effect outside battle, except for travelling by PSI. The town map is shown at its full
-size; scroll it with the D-pad.
+effect outside battle; travelling by PSI needs a run-up, which the D-pad steers. The
+town map is shown at its full size; scroll it with the D-pad.
 
 All 52 songs are converted. The first room, doors, scripts and battles choose the
 song. The two drum samples are imitated with noise.

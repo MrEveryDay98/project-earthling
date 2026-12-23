@@ -70,7 +70,7 @@ happens. **[run]** unless noted.
 | 22 | shows the map, see [title-format.md](title-format.md) |
 | 23 | plays song 1 |
 | 25 | event 0C for the object ahead |
-| 26 | travel to a chosen place **[code]** |
+| 26 | travel to a chosen place, see below |
 | 27, 28, 29 | 30, 80, 1000 HP |
 | 2A, 2C, 2D | cures stone, poison, fainting (with full HP) |
 | others | "nothing happened" |
@@ -83,13 +83,35 @@ table at PRG 0x3F37D, `t = 64 * amount` becomes `(t ± t / 100 * p) / 64`, less 
 is odd. The random number generator is `x = x * 257 + 0x6375` in 16 bits; the byte is
 the upper half. **[run]**
 
+## Travelling by PSI
+
+Action 26. **[run]** While event flag 254 is set, there is only a message (index 12 of
+the menu's). Otherwise a menu lists the places whose event flags, 232-239, are set.
+Their records are items 0x80-0x87: a name, and a position packed like the destination
+of a door, with song and facing. After the message with index 0E the party starts to
+run the way the player faces.
+
+- The run has 40 steps, numbered from 5. The table at PRG 0x3CDB7 gives their speeds:
+  step `n` takes `ceil(16 / (table[n] + 1))` frames, from 8 down to 1. The D-pad steers,
+  also diagonally but not backwards, and takes effect a step late. Nobody can be
+  touched, and there are no random battles.
+- Doors and people block like walls, and the first blocked step ends the run: the
+  picture is grey and shakes for 8 frames, and characters 1-5 who have not fainted are
+  black with soot (sprite entry 0x8180) until a button is pressed. The PP are gone.
+- From step 40 on nothing is in the way. 10 more steps follow, in which the party moves
+  across the screen as fast as the map, and so leaves it.
+- The screen is then blue (colour 0x22) while the place is loaded. The party arrives
+  running, 23 steps with the speeds of steps 44, 42 ... 0. It just stops if it is blocked.
+- Sounds: 1 at $07F4 at the start, 2 at $07F0 for a failure, 1 at $07F3 before the blue
+  screen. The music is off until the end.
+
 ## In the port
 
 START opens the menu (`engine/command.c`). Talking and checking stay on A. The state
 page shows PSI on further pages with A, and other members with left and right.
 
-- 26 always fails.
-- 08 is stored but has no use before there are enemies.
+- 26: steps sideways at full speed take two frames instead of one, so all of it can take
+  a second longer. With soft flashes the picture neither turns grey nor shakes.
 - The generator is also stirred with the hardware timer.
 
 ## How this was checked

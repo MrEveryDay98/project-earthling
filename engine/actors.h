@@ -65,7 +65,7 @@ void actors_update(void);
 // Centres the camera on the player and rebuilds all hardware sprites.
 void actors_draw(void);
 extern uint16_t camera_x, camera_y; // in pixels
-extern int8_t actors_sway_x, actors_sway_y; // the player's way from the centre
+extern int16_t actors_sway_x, actors_sway_y; // the player's way from the centre
 // Loads 128 sprite tiles into half 0 or 1 of VRAM bank 1; safe in banked code.
 void actors_load_chr(uint8_t bank, uint8_t half);
 // Hides sprites that reach below a screen line, where the window will open.

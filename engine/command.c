@@ -8,6 +8,7 @@
 #include "actors.h"
 #include "map.h"
 #include "menu.h"
+#include "motion.h"
 #include "music.h"
 #include "pack.h"
 #include "party.h"
@@ -26,6 +27,8 @@
 #define ITEM_CRUMBS 3
 #define ITEM_PSI 0xC0 // names and data of PSI follow the items
 #define PSI_COUNT 64
+#define ITEM_PLACES 0x80 // the eight to teleport to
+#define PLACE_FLAGS 29 // the flag byte with those the player has been to
 
 #define FLAG_FORCE 254 // event flags that stop some ways to travel
 #define FLAG_NO_RETURN 224
@@ -129,6 +132,7 @@ static uint8_t slot;         // in the user's bag
 static uint8_t number;       // the item, or PSI from ITEM_PSI on
 static item_t data;          // about it
 static uint8_t eating;
+static uint8_t destination; // the place to teleport to
 static uint8_t resume; // the row where the next menu's cursor starts
 
 static const uint8_t cursor_up[] = {CHAR_SPACE, CHAR_CURSOR};
@@ -296,6 +300,24 @@ static uint8_t goods(void) {
     }
 }
 
+static uint8_t pick_place(void) {
+    uint8_t i, count = 0, psi = number, places[8];
+    memset(menu_text, CHAR_SPACE, sizeof(menu_text));
+    fill_win_rect(1, 0, NAME_LENGTH + 4, 1, 0xDC);
+    title(2, 0, "Where\x22");
+    for (i = 0; i != 8; i++) {
+        if (!(state.event_flags[PLACE_FLAGS] & FLAG_BIT(i))) continue;
+        write_name(menu_text[count] + 1, ITEM_PLACES + i);
+        places[count++] = ITEM_PLACES + i;
+    }
+    load(psi);
+    if (!count) return 0;
+    i = pick_row(0, count, 0);
+    if (i == MENU_CANCEL) return 0;
+    destination = places[i];
+    return 1;
+}
+
 static uint8_t psi(void) {
     uint8_t i, count, known[MENU_ROWS];
     for (user = 0; user != PARTY && (!state.party[user] || state.party[user] > 2); user++) {}
@@ -325,6 +347,8 @@ static uint8_t psi(void) {
         i = turn(user, J_RIGHT, 1) != user;
         if (MEMBER(user)->pp >= data.price >> 8 && needs_target() && !pick_target(MENU_ROWS))
             continue;
+        if (data.action == ACT_TELEPORT && MEMBER(user)->pp >= data.price >> 8
+            && !event_flag(FLAG_FORCE) && !pick_place()) continue;
         return DO_USE;
     }
 }
@@ -612,7 +636,17 @@ static void act(void) {
             dialogue_close();
             music_play(state.song);
             return;
-        case ACT_TELEPORT: say(user, MESSAGE_FORCE); return; // not supported yet
+        case ACT_TELEPORT:
+            if (event_flag(FLAG_FORCE)) {
+                dialogue_show(MESSAGE_FORCE);
+                return;
+            }
+            spend();
+            say(user, MESSAGE_TRIED);
+            dialogue_close();
+            pack_read(ASSET_ITEMS, 0, (uint16_t)destination * sizeof(item_t) + ITEM_PLACE, place, 4);
+            motion_teleport(*(uint16_t *)place, *(uint16_t *)(place + 2));
+            return;
     }
     nothing();
 }
