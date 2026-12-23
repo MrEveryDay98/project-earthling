@@ -1,10 +1,14 @@
 """Builds a synthetic ROM with original content in the source game's layout."""
 import struct
 
-from earthling import text, world
+from earthling import objects, text, world
 from earthling.ines import NesRom
 
 START = (100, 200)
+STATUE = (98, 200)  # stands still
+WANDERER = (100, 197)
+GHOST = (99, 201)  # hidden until its flag is set
+LIST_CHR = 0x62
 DOOR = (103, 200, 300, 400)  # x, y, to_x, to_y
 AREA_A, AREA_B = 1, 2
 CHR_A, CHR_B = 4, 5
@@ -78,6 +82,10 @@ def build():
     for x, y, area in ((100, 200, AREA_A), (300, 400, AREA_B)):
         put_sector(x >> 4, y >> 4, area)
     put_block(100 >> 2, (200 >> 2) + 1, WALL)
+    # With the blocks below, this fences in x 96-103, y 196-203 (less the top left).
+    for x, y in ((24, 48), (25, 48), (26, 48), (24, 49), (26, 49), (23, 50),
+                 (26, 50), (24, 51)):
+        put_block(x, y, WALL)
     put_block((100 >> 2) + 1, (200 >> 2) + 1, BORROWED)
     put_block((100 >> 2) + 2, (200 >> 2), 0x80 | 9)  # via saved state
 
@@ -92,10 +100,19 @@ def build():
             struct.pack_into("<H", prg, at + i * 2, 0x8000 + count * 2)
     at = 0x10 * 0x2000  # ...except number 7, with one door and one non-door
     struct.pack_into("<H", prg, at + 14, 0x8100)
-    struct.pack_into("<3H", prg, at + 0x100, 0x8110, 0x8120, 0)
+    struct.pack_into("<5H", prg, at + 0x100, 0x8110, 0x8120, 0x8130, 0x8140, 0)
     x, y, to_x, to_y = DOOR
     struct.pack_into("<4H", prg, at + 0x110, x << 6 | 1, y << 6 | 2, to_x << 6, to_y << 6 | 4)
-    struct.pack_into("<4H", prg, at + 0x120, 5 << 6 | 0x10, 5 << 6, 0, 0)
+    for i, (kind, (x, y)) in enumerate(
+            ((0x10, STATUE), (0x12, WANDERER), (0x14, GHOST))):
+        struct.pack_into("<3HBB", prg, at + 0x120 + i * 16, x << 6 | kind,
+                         y << 6 | 4, 0x8000, objects.HIDE_IF_CLEAR, 9)
+        # Four sprites; solid, talks, script at offset 6.
+        prg[objects.TYPE_ATTRIBUTES + kind * 4 + 2] = 4
+        prg[objects.TYPE_ATTRIBUTES + kind * 4 + 3] = 0xC6
+    for facing in range(8):
+        prg[objects.FACING_FRAMES + facing * 8] = facing // 2 * 8
+    prg[objects.LIST_CHR + 7] = LIST_CHR
 
     struct.pack_into("<2H", prg, world.NEW_GAME_STATE + 4,
                      (START[0] - 8) << 6 | 3, (START[1] - 7) << 6 | 4)

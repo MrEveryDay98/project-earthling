@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from earthling import convert, dialogue, gfx, ines, pack, text, world
+from earthling import actors, convert, dialogue, gfx, ines, pack, text, world
 from tests import fixture
 
 
@@ -108,6 +108,18 @@ class DialogueTest(unittest.TestCase):
         at = index[5 * 3 + 1] | index[5 * 3 + 2] << 8
         self.assertEqual(chunks[0][at:at + 8],
                          bytes((0xC8, 0xE9, 0xA0, 0x21, 0x78, 0x74, 0xA1, 0)))
+
+
+class ActorsTest(unittest.TestCase):
+    def test_records(self):
+        lists, chunks = actors.pack_actors(world.World(fixture.build()), 0x4000)
+        self.assertEqual(list(lists), [7])
+        self.assertEqual(lists[7][:3], bytes((2, fixture.LIST_CHR, 0)))  # no ghost
+        x, y, facing, movement, flags, sprites, chunk, at = struct.unpack_from(
+            "<2H5BH", lists[7], 3)
+        self.assertEqual((x, y, facing, movement, flags, sprites),
+                         fixture.STATUE + (2, 0, 3, 4))
+        self.assertEqual(len(chunks[chunk]), 8 * 4 * 4)  # frames are shared
 
 
 class PackTest(unittest.TestCase):

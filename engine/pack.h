@@ -15,7 +15,9 @@ enum {
     ASSET_PLAYER,
     ASSET_START,
     ASSET_TEXT_INDEX,
-    ASSET_TEXT
+    ASSET_TEXT,
+    ASSET_ACTORS,
+    ASSET_FRAMES
 };
 
 typedef struct {
@@ -32,8 +34,8 @@ uint8_t pack_find(uint8_t type, uint8_t id, asset_t *out);
 // Maps the asset's bank so asset->data can be read directly.
 void pack_map(const asset_t *asset);
 void pack_load_chr(uint8_t id); // 256 tiles into VRAM bank 1
-// Copies one 64-tile NES CHR bank to VRAM bank 1, tiles 0-63 or 64-127. With the
+// Copies one 64-tile NES CHR bank to VRAM bank 1 at address (page << 8). With the
 // display on, call it right after vsync(): the DMA fits inside vertical blank.
-void pack_load_chr_bank(uint8_t bank, uint8_t upper);
+void pack_load_chr_bank(uint8_t bank, uint8_t page);
 
 #endif

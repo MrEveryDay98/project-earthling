@@ -3,6 +3,7 @@
 #include <gb/cgb.h>
 #include <gb/gb.h>
 
+#include "actors.h"
 #include "pack.h"
 #include "screens.h"
 
@@ -126,6 +127,8 @@ void dialogue_show(uint16_t message) {
 
     draw_frame();
     move_win(DEVICE_WINDOW_PX_OFFSET_X, DEVICE_SCREEN_PX_HEIGHT - (ROWS + 2) * 8);
+    actors_hide_below(DEVICE_SCREEN_PX_HEIGHT - (ROWS + 2) * 8);
+    vsync(); // sprite changes and window appear together
     SHOW_WIN;
     column = row = 0;
     unread = 1;

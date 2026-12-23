@@ -14,7 +14,7 @@ MAX_ENTRIES = 255
 ALIGN = 16  # required by the GBC's VRAM DMA
 
 (CHR, REGION, TILESET, AREA, DOORS, PLAYER, START, TEXT_INDEX,
- TEXT) = range(1, 10)
+ TEXT, ACTORS, FRAMES) = range(1, 12)
 
 
 def build(assets):

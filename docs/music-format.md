@@ -1,0 +1,202 @@
+# Music format
+
+Offsets are for the dump listed in `world.py`. `$8000`-style numbers are CPU
+addresses as the sound driver sees them; `earthling/music.py` is the decoder.
+
+## Driver and banks
+
+The driver exists twice. Both use the same song format but have their own
+tables. A caller puts the driver's PRG bank in RAM `$07`; the routine at `$FFC5`
+maps it to `$8000-$9FFF` and bank `0x1D`, which holds only music data, to
+`$A000-$BFFF`. A song never needs any other bank.
+
+| | game | ending |
+|---|---|---|
+| bank at `$8000` | `0x1C` | `0x1B` |
+| length table | `$9074` | `$891A` |
+| pulse envelope pointers | `$8E85` | `$86DA` |
+| drum hits | `$89A7` | `$81F0` |
+| periods | `$8FEA` | `$8890` (same values) |
+| bend tables | `$8A85` | `$82DA` (same values) |
+| song index (songs 1-0x18, 0x19 up) | `$90DC`, `$90F4` | not needed |
+| song headers (songs 1-0x18, 0x19 up) | `$910E`, `$91FE` | `$89C3`, `$89CD` |
+
+Entry points: `$8006` resets, `$8000` runs once per frame, `$8003` silences.
+
+## Choosing a song
+
+Writing a song number to `$07F5` starts it; `$3F` and up stop the music. The
+driver clears the request each frame. `$078C` holds the number last requested,
+and callers (`$FD28`, `$F255`) use it to avoid restarting the current song.
+
+- **Doors**: the low 6 bits of the third word of a door record (`to_x`) are the
+  song to play on arrival; 0 keeps the current one. The other 10 bits are the
+  coordinate, as described in `rom-format.md`.
+- **Saved games**: the first position word (`$7404`, new-game state byte 4) packs
+  the song in the same way. This is how the first room gets its music.
+- **Object scripts**: opcode `0x5A` plays the song in the next byte and saves it.
+  `0x5B`, `0x5C` and `0x5D` request noise, pulse and triangle sound effects.
+- **Battles**: bank `0x16`, offset `0xF98`, 10 bytes per enemy group (the number
+  in RAM `$48`). The high 4 bits of byte 9 are the song; 5 would mean song
+  `0x2C`, but no group has it. The previous song returns afterwards.
+
+Sectors do not select music: byte 1 of a sector is an object list and CHR bank.
+
+Song number to header:
+
+- 1-0x18: `$910E` + the byte at `$90DC + song - 1`.
+- 0x19-0x31: `$91FE` + the byte at `$90F4 + song - 0x19`.
+- 0x32: always `$92F8`.
+- 6 plays song 7 instead unless `$6707` is 1.
+- The ending requests 0x2D and then 0x33 from its own driver, whose headers are
+  `$89C3` and `$89CD`. 0x2D also exists in the game's driver, so the decoder
+  numbers these two 0x34 and 0x33.
+
+## Song header (10 bytes)
+
+| byte | meaning |
+|---|---|
+| 0 | transposition, added to note bytes. If bit 7 is set, `(value & 0x7F) + 1` is subtracted instead |
+| 1 | tempo: offset into the length table |
+| 2-9 | pattern list pointers for pulse 1, pulse 2, triangle and noise; a high byte of `0xFF` means unused |
+
+A pattern list is a series of 16-bit pattern pointers. A pointer whose high byte
+is 0 ends the song, on all channels. One whose high byte is `0xFF` is followed
+by the address of the list position to continue from. Some lists have no
+terminator because another channel always ends the song first, so a decoder has
+to follow the timing of all four channels.
+
+Song 1's list is in RAM, at `$076C`. The driver copies its 10 words from `$80E6`,
+then, for each bit set in `$761E` from bit 0 up, replaces the word at
+`$076E + 2n` with the one at `$8238 + 2n`.
+
+## Patterns
+
+Each channel reads commands until one takes up time. Every frame the channels are
+handled in order: pulse 1, pulse 2, triangle, noise.
+
+| bytes | meaning |
+|---|---|
+| `00` | end of pattern; continue with the next in the list |
+| `01`-`89` | note, lasting the current length. `02` is a rest |
+| `9C v` | set the transposition of the whole song (same form as header byte 0) |
+| `9E v` | set the tempo of the whole song |
+| `9F e l` | instrument: effect byte, level byte |
+| `B0`-`BF`, note | length code (low 4 bits), then always a note byte |
+| `C0`-`FE` | start of a section to be played `low 6 bits` times (0: 256) |
+| `FF` | end of the section. Sections cannot nest |
+
+Frames per note = length table[tempo + length code]; 0 would mean 256. Length,
+instrument, tempo and transposition all carry over between patterns. Other
+command bytes are not used by any song.
+
+### Pitch
+
+The period table has 69 big-endian words, one per semitone, so note bytes are
+even: entry = `(byte + transposition) / 2`. Entry 2 is the C at 65.4 Hz on a
+pulse channel, and an octave lower on the triangle. Whether a note is a rest is
+decided before transposing, by the untransposed entry's low byte being 0. `01`
+passes that test too, and works as a rest. The ending uses it.
+
+### Level byte
+
+- Pulse: written to `$4000`/`$4004` as is: duty (bits 7-6), halt and constant
+  volume flags, volume (bits 3-0).
+- Triangle: written to `$4008`, but each `B0`-`BF` command replaces it with a
+  value derived from the effect byte:
+  - low 5 bits not 0: those 5 bits;
+  - otherwise bits 7-6 are `00` or `11`: `min(((frames - 1) * 4) & 0xFF, 0x3C)`,
+    which silences the note after `frames - 1` frames or 15, whichever is less;
+  - otherwise `0xFF`: sounds until the next note.
+
+Sweep is always off (`$4001`/`$4005` = `0x7F`).
+
+### Effect byte, bits 4-0: volume envelope (pulse only)
+
+0: none. Otherwise entry `n - 1` of the envelope pointer table. An envelope is a
+list of volumes, one per frame, high nibble first, starting on the frame after
+the note does; the first frame has volume 0. A byte `FF` ends it by returning to
+the level byte, `F0` by silencing the note. The duty and flags stay those of the
+level byte.
+
+### Effect byte, bits 7-5: bend (pulse and triangle)
+
+A signed value per frame, starting on the frame after the note does, is added to
+the low byte of the note's period. The high byte is never adjusted, so the sum
+wraps. Values do not accumulate. Song 1 has no bends.
+
+| bits 7-5 | table | behaviour |
+|---|---|---|
+| `001`, `111` | `$8AB2`, 10 values | repeats |
+| `010` | `$8ABC`, 16 values | then stays at -10 |
+| `011` | none | always -2 |
+| `100`, `110` | `$8A85`, 49 values | then repeats from value 39. No effect on note byte `46` |
+| `101` | `$8A91`, 43 values | then repeats from value 33 |
+
+These are the game driver's addresses. The tables overlap.
+
+### Drums
+
+On the noise channel, bits 5-0 of a note byte are an offset into the drum hits:
+three bytes for `$400C`, `$400E` and `$400F`. Bits 7-6 play a delta sample as
+well: `01` or `10` for sample 1 or 2.
+
+| sample | PRG offset | address | bytes | `$4012` | `$4013` |
+|---|---|---|---|---|---|
+| 1 | `0x3C000` | `$C000` | 113 | 0 | 7 |
+| 2 | `0x3C080` | `$C080` | 241 | 2 | 15 |
+
+Both use `$4010` = `0x0E` (72 CPU cycles per bit, about 24.9 kHz), so they last
+36 and 78 ms. `$4011` is zeroed before each. No sample plays while `$07F7` is not
+0.
+
+## Sound effects
+
+Effects are code, not data. Requests go to `$07F0` (noise), `$07F1` (pulse 1),
+`$07F3` (triangle) and `$07F4` (both pulses). While one plays, the music keeps
+advancing silently on that channel. A two-pulse effect blocks pulse 1 effects.
+Not decoded here.
+
+## Mapping to the Game Boy
+
+| NES | Game Boy | notes |
+|---|---|---|
+| pulse 1, 2 | channels 1, 2 | The duty bits have the same meaning. Volumes have the same 16 steps |
+| triangle | channel 3 | Needs a triangle in wave RAM |
+| noise | channel 4 | Convert each hit in the table once |
+| samples | none | See below |
+
+With a 32-step triangle in wave RAM, one conversion serves channels 1-3:
+
+    frequency = 2048 - 131072 * 16 * (period + 1) / 1789773
+
+which is `2048 - 1.1717 * (period + 1)`. Every note the songs use fits. The
+rounding error is largest at the top: at most 12 cents. Bends should be applied to
+the NES period first and then converted.
+
+- Changing the volume during a note needs a write to NRx2 and then a trigger.
+  Long constant stretches need only one.
+- The driver writes on every frame, so it assumes about 60 updates a second,
+  which VBlank provides.
+- The triangle has no volume, so channel 3 can stay at one level, and its gate
+  becomes "turn off after n frames".
+- For hits with `$400C` bit 4 clear, the NES lowers the volume from 15 once every
+  `(low 4 bits + 1) / 240` s. The Game Boy's fastest envelope step is 1/64 s, so
+  short hits need software volume or the length counter.
+- The samples are short drum sounds. They can be approximated on channel 4, or
+  played as 4-bit samples on channel 3, which interrupts the bass line.
+
+## How this was checked
+
+A small 6502 interpreter ran both drivers and logged every APU write, and a
+player using only `music.py`'s output predicted them. Values, order and frame
+agree for songs 1-0x33, from the start through two repeats or to the end. For
+0x34 the one difference is that the driver goes on bending the triangle's period
+during the silent `01` notes. The interpreter's driver RAM (`$0780-$07FE`, except
+request bytes) also matched an NES emulator running the game, for songs 1-0x32
+over 400 frames each. Doors to 18 different songs, the first room and two enemy
+groups for each battle song were checked in the emulator.
+
+Read from the code but not run: script opcodes, the ending's requests, sound
+effect priorities. Not established: what `$6707` counts (probably the party), and
+whether the converted samples sound right.

@@ -8,6 +8,7 @@
 #include <gb/gb.h>
 #include <string.h>
 
+#include "actors.h"
 #include "pack.h"
 #include "screens.h"
 
@@ -29,8 +30,6 @@
 
 #define VIEW 10
 #define VIEW_BEFORE 5 // metatiles left of / above the player's corner
-
-enum { UP, RIGHT, DOWN, LEFT };
 
 typedef struct {
     uint8_t area;
@@ -64,8 +63,8 @@ static uint16_t pixel_x, pixel_y;
 
 #define MESSAGE_NOBODY_THERE 901
 
-static const int8_t step_x[4] = {0, 1, 0, -1};
-static const int8_t step_y[4] = {-1, 0, 1, 0};
+const int8_t step_x[4] = {0, 1, 0, -1};
+const int8_t step_y[4] = {-1, 0, 1, 0};
 
 static uint8_t in_world(uint16_t x, uint16_t y) {
     return x < WORLD_SIZE && y < WORLD_SIZE && regions[(uint8_t)(y >> 7)].data;
@@ -145,11 +144,12 @@ static void enter_sector(uint8_t force) {
         if (force || next.chr[i] != current.chr[i]) {
             pack_find(ASSET_TILESET, next.chr[i], &tilesets[i]);
             if (!force) vsync();
-            pack_load_chr_bank(next.chr[i], i);
+            pack_load_chr_bank(next.chr[i], i ? 0x94 : 0x90);
         }
     }
     if (force || next.objects != current.objects) {
         if (!pack_find(ASSET_DOORS, next.objects, &doors)) doors.data = 0;
+        actors_load(next.objects, !force);
     }
     if (force && pack_find(ASSET_AREA, next.area, &area)) {
         pack_map(&area);
@@ -160,17 +160,11 @@ static void enter_sector(uint8_t force) {
 }
 
 static void present(void) {
-    const uint8_t *sprite = frames + ((uint8_t)(facing << 1 | walk_frame) << 4);
-    uint8_t i;
+    actors_update(player_x, player_y);
+    actors_draw(pixel_x, pixel_y, frames + ((uint8_t)(facing << 1 | walk_frame) << 4));
     vsync();
     move_bkg((uint8_t)pixel_x - DEVICE_SCREEN_PX_WIDTH / 2,
              (uint8_t)pixel_y - DEVICE_SCREEN_PX_HEIGHT / 2);
-    for (i = 0; i != 4; i++, sprite += 4) {
-        set_sprite_tile(i, sprite[2]);
-        set_sprite_prop(i, sprite[3]);
-        move_sprite(i, DEVICE_SCREEN_PX_WIDTH / 2 - 8 + DEVICE_SPRITE_PX_OFFSET_X + sprite[0],
-                    DEVICE_SCREEN_PX_HEIGHT / 2 - 8 + DEVICE_SPRITE_PX_OFFSET_Y + sprite[1]);
-    }
 }
 
 static void show(void) {
@@ -191,11 +185,11 @@ static void show(void) {
 
 // Collision bits 0-3 block one quadrant of a metatile, bit 4 blocks all of it,
 // and bit 5 makes the quadrants block sideways movement too.
-static uint8_t blocked(uint8_t direction, uint16_t x, uint16_t y) {
+uint8_t world_blocked(uint8_t direction, uint16_t from_x, uint16_t from_y) {
     cell_t target, here;
     uint8_t t, h;
-    read_cell(x, y, &target);
-    read_cell(player_x, player_y, &here);
+    read_cell(from_x + step_x[direction], from_y + step_y[direction], &target);
+    read_cell(from_x, from_y, &here);
     t = target.collision;
     h = here.collision;
     switch (direction) {
@@ -206,6 +200,13 @@ static uint8_t blocked(uint8_t direction, uint16_t x, uint16_t y) {
         default:
             return (t & 0x30) == 0x10 || ((t & 0x20) && (t & 0x13)) || ((h & 0x20) && (h & 0x0C));
     }
+}
+
+uint8_t world_in_list(uint16_t x, uint16_t y) {
+    sector_t sector;
+    if (!in_world(x, y)) return 0;
+    read_sector(x, y, &sector);
+    return sector.objects == current.objects;
 }
 
 static uint8_t take_door(uint16_t x, uint16_t y) {
@@ -230,7 +231,9 @@ static void step(uint8_t direction) {
     uint16_t x = player_x + step_x[direction], y = player_y + step_y[direction];
     uint8_t i;
     facing = direction;
-    if (take_door(x, y) || blocked(direction, x, y)) return;
+    if (take_door(x, y) || actor_at(x, y, ACTOR_SOLID)
+        || world_blocked(direction, player_x, player_y))
+        return;
     player_x = x;
     player_y = y;
     enter_sector(0);
@@ -241,6 +244,13 @@ static void step(uint8_t direction) {
         if (i == 8) walk_frame ^= 1;
         present();
     }
+}
+
+static void talk(void) {
+    uint8_t actor = actor_at(player_x + step_x[facing], player_y + step_y[facing], ACTOR_TALKS);
+    // Interaction scripts do not run yet, so people only turn to the player.
+    if (actor) actor_face(actor, facing ^ 2);
+    else dialogue_show(MESSAGE_NOBODY_THERE);
 }
 
 void world_init(void) {
@@ -269,8 +279,7 @@ void world_run(void) {
         keys = joypad();
         if (keys & ~previous & J_SELECT) return;
         if (keys & ~previous & J_A) {
-            // No NPCs yet, so there is never anyone to talk to.
-            dialogue_show(MESSAGE_NOBODY_THERE);
+            talk();
             keys = joypad();
         }
         previous = keys;

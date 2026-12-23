@@ -21,8 +21,8 @@ carry unrelated data. Three grids overlay it:
 which supplies the real value. Bit 6: use the sector's second tileset. Bits 0-5:
 block number.
 
-**Sector (4 bytes*, 6 bits each):** area/palette, object list and music, first
-CHR bank, second CHR bank (1 KiB each). Sectors of another area than the
+**Sector (4 bytes*, 6 bits each):** area/palette, object list (and with it the
+sprite CHR bank), first CHR bank, second CHR bank (1 KiB each). Sectors of another area than the
 player's are drawn as the area's fill block.
 
 ## Tilesets
@@ -60,7 +60,7 @@ are the type. Types 1, 3 and 4 are doors:
 |---|---|
 | 0 | x, type |
 | 2 | y, required facing |
-| 4 | destination x, low bits not decoded |
+| 4 | destination x, low 6 bits: song to play on arrival, 0 to keep the current one |
 | 6 | destination y, low 3 bits: facing (0 up, 2 right, 4 down, 6 left) |
 
 How types 1, 3 and 4 differ is not known. The engine ignores required facing.

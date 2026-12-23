@@ -46,7 +46,7 @@ void pack_load_chr(uint8_t id) {
     VBK_REG = VBK_BANK_0;
 }
 
-void pack_load_chr_bank(uint8_t bank, uint8_t upper) {
+void pack_load_chr_bank(uint8_t bank, uint8_t page) {
     asset_t chr;
     uint16_t source;
     if (!pack_find(ASSET_CHR, bank >> 2, &chr)) return;
@@ -55,7 +55,7 @@ void pack_load_chr_bank(uint8_t bank, uint8_t upper) {
     VBK_REG = VBK_BANK_1;
     HDMA1_REG = source >> 8;
     HDMA2_REG = (uint8_t)source;
-    HDMA3_REG = upper ? 0x94 : 0x90;
+    HDMA3_REG = page;
     HDMA4_REG = 0;
     HDMA5_REG = 63; // general-purpose DMA, 64 tiles
     VBK_REG = VBK_BANK_0;

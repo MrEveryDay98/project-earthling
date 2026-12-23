@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from earthling import __main__ as cli
-from earthling import convert, ines, pack, text, world
+from earthling import convert, gfx, ines, pack, text, world
 from tests import fixture
 
 try:
@@ -19,6 +19,14 @@ except (ImportError, RuntimeError) as error:
     raise unittest.SkipTest(str(error))
 
 STEPS = {"up": (0, -1), "right": (1, 0), "down": (0, 1), "left": (-1, 0)}
+
+
+class Span:
+    def __init__(self, low, high):
+        self.low, self.high = low, high
+
+    def __contains__(self, value):
+        return self.low <= value <= self.high
 
 
 class Model:
@@ -76,10 +84,11 @@ class Model:
 
 
 class Machine:
-    def __init__(self, rom, folder):
+    def __init__(self, rom, folder, actors=False):
         engine = cli.compile_engine(LCC, Path(folder) / "engine")
         path = Path(folder) / "test.gbc"
-        path.write_bytes(pack.link(engine, pack.build(convert.assets(rom))))
+        path.write_bytes(pack.link(engine, pack.build(
+            a for a in convert.assets(rom) if actors or a[0] != pack.ACTORS)))
         self.gb = PyBoy(str(path), window="null", cgb=True, sound_emulated=False)
         self.gb.set_emulation_speed(0)
         self.model = Model(rom)
@@ -115,10 +124,10 @@ class Machine:
 
 
 class EngineTest(unittest.TestCase):
-    def start(self, rom):
+    def start(self, rom, **options):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        machine = Machine(rom, folder.name)
+        machine = Machine(rom, folder.name, **options)
         self.addCleanup(lambda: machine.gb.stop(save=False))
         return machine
 
@@ -137,6 +146,40 @@ class EngineTest(unittest.TestCase):
         machine.gb.button("select", 5)
         machine.gb.tick(90, False)
         machine.check(self)
+
+    def sprites(self, gb):
+        """Screen positions of all 16x16 figures, the player's included."""
+        oam = [tuple(gb.memory[0xFE00 + i * 4 + j] for j in range(4)) for i in range(40)]
+        shown = [s for s in oam if s[0]]
+        return [(s[1] - 8, s[0] - 16) for s in shown[::4]]
+
+    def test_actors(self):
+        machine = self.start(fixture.build(), actors=True)
+        gb = machine.gb
+        middle = (72, 64)
+        self.assertIn((middle[0] - 32, middle[1]), self.sprites(gb))  # the statue
+        tiles = bytes(gb.memory[1, 0x8000:0x8800])
+        chr_ = gfx.nes_to_gb_tiles(fixture.build().chr)
+        self.assertEqual(tiles, chr_[fixture.LIST_CHR * 0x400:][:0x800])
+        for _ in range(3):  # one free step, then the statue blocks
+            gb.button("left", 4)
+            gb.tick(40, False)
+        self.assertEqual(gb.memory[0xFF43], (99 * 16 - 80) & 255)
+        gb.button("a", 4)  # someone is there, so no "nobody there" reply
+        gb.tick(60, False)
+        self.assertFalse(gb.memory[0xFF40] & 0x20)
+        self.assertIn((middle[0] - 16, middle[1]), self.sprites(gb))
+
+        seen = set()
+        for _ in range(400):
+            gb.tick(8, False)
+            figures = self.sprites(gb)
+            self.assertEqual(len(figures), len(set(figures)))  # never on the player
+            seen.update(figures)
+        self.assertGreater(len(seen), 20)  # the wanderer gets around...
+        for x, y in seen:  # ...but not through the fence
+            self.assertIn((x - 72) / 16 + 99, Span(96, 103))
+            self.assertIn((y - 64) / 16 + 200, Span(196, 203))
 
     def window(self, gb):
         rows = [bytes(gb.memory[0, 0x9C00 + y * 32:0x9C00 + y * 32 + 20])
