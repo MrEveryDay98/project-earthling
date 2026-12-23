@@ -13,8 +13,8 @@ AREA_SIZE = 33  # engine/world.c
 
 def encode_doors(doors):
     out = bytearray([len(doors)])
-    for door in doors:
-        out += struct.pack("<4H2B", *door)
+    for *numbers, facing, audible in doors:
+        out += struct.pack("<4H3B", *numbers, (4 if facing is None else facing) | audible << 7)
     return bytes(out)
 
 

@@ -49,7 +49,10 @@ typedef struct {
     uint8_t repel; // weak enemies still to keep away
     // Zero-terminated characters: the favourite food, and who holds the console
     uint8_t food[FOOD_LENGTH + 1], player[PLAYER_LENGTH + 1];
-    uint8_t areas[2]; // encounters of areas that change with the story
+    // Encounters of two areas and two blocks of the map: bytes 1C, 1D, 1E and 1B of
+    // the source's state. The lower two bits are the index.
+    uint8_t story[4];
+    uint8_t kept_weapon; // taken away for a while
     uint32_t earned; // in battles since the last report
     uint16_t home_x, home_y; // where the party last reported
     uint8_t home_facing, home_song;

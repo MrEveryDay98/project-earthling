@@ -128,6 +128,18 @@ static uint8_t give_anyone(void) {
     return 0;
 }
 
+// Keeps a character's weapon until later.
+static uint8_t disarm(character_t *who) {
+    item_t data;
+    uint8_t weapon = who->equipment[0];
+    if (!weapon) return 0;
+    pack_read(ASSET_ITEMS, 0, (uint16_t)weapon * sizeof(item_t), &data, sizeof(item_t));
+    who->offense -= data.equipment & 63;
+    who->equipment[0] = NO_ITEM;
+    state.kept_weapon = weapon;
+    return 1;
+}
+
 // Shows who is in the party now, also while a message is open.
 static void show_party(void) {
     motion_party();
@@ -238,7 +250,7 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
                 continue;
             case 0x5A: world_music(next()); continue;
             case 0x1F: dialogue_show_cash(); continue;
-            case 0x17: pc += 2; continue; // part of the saved game
+            case 0x17: a = next(); state.story[a & 3] = next(); continue;
             case 0x08: script_target = member; dialogue_show(next16()); continue;
             case 0x09: fail = dialogue_choose(MESSAGE_YES_NO) != 0; break;
             case 0x37:
@@ -328,6 +340,8 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             case 0x24: script_select(next()); fail = script_find(state.storage, STORAGE, item) == STORAGE; break;
             case 0x2F: fail = !add(state.storage, STORAGE); break;
             case 0x30: fail = !take(state.storage, STORAGE); break;
+            case 0x62: fail = !disarm(CHARACTER(member)); break;
+            case 0x63: a = state.kept_weapon; if (a) script_select(a); fail = !a; break;
             case 0x39: fail = !state.storage[0]; break;
             case 0x31:
                 a = next();
@@ -386,6 +400,12 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
                 value = next16();
                 script_travel(value, next16());
                 warp_facing >>= 1;
+                continue;
+            case 0x4E: // crumbs would lead back here
+                for (i = 0; i != PARTY && state.party[i]; i++) {
+                    MEMBER(i)->trail_x = warp_x << 6 | warp_song;
+                    MEMBER(i)->trail_y = warp_y << 6 | warp_facing;
+                }
                 continue;
             case 0x3C: leaving = next(); continue;
             case 0x3B: motion_flee(running); pc++; continue; // the only type it turns into

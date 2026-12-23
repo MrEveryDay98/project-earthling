@@ -91,7 +91,9 @@ void world_store(void);
 // of a step pass.
 void world_advance(int8_t dx, int8_t dy);
 uint8_t world_collision(uint16_t x, uint16_t y);
-uint8_t world_door(uint16_t x, uint16_t y, uint8_t enter); // returns whether there is one
+// Whether there is a door that opens for someone who faces like the player.
+enum { DOOR_NONE, DOOR_OPEN, DOOR_SHUT };
+uint8_t world_door(uint16_t x, uint16_t y, uint8_t enter);
 // Catches up on the object list after MOTION_KEEPS_ACTORS.
 void world_settle(void);
 // Whether a position is in the area on screen and has the object list now loaded.

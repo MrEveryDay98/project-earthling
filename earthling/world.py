@@ -14,11 +14,14 @@ BANK = 0x2000
 REGIONS = range(1, 8)  # 128-metatile-high strips; strip 0 holds text instead
 TILESETS = 32
 OBJECT_BANKS = (0x10, 0x11, 0x12)
-DOOR_TYPES = (1, 3, 4)
+DOOR_TYPES = PLAIN, AUDIBLE, ANY_SIDE = (1, 3, 4)  # the last opens from all sides
 COLLISION = 0x28000
 AREAS = 0x29000
 SPRITES = 0x2A000
 NEW_GAME_STATE = 0x31E00  # 64 bytes copied to RAM when a new game starts
+# Bytes of it that scripts change: encounters of two areas, blocks of the map.
+# In the order of story in engine/state.h, their lower two bits.
+STORY = (0x1C, 0x1D, 0x1E, 0x1B)
 GROWTH = 0x1DC0  # 8 bytes per character; the first sets the pace of levelling
 SPRITE_PALETTES = 0x3CF9C
 SPRITE_CHR = 0x60 * 0x400
@@ -40,18 +43,15 @@ class World:
         self.prg, self.chr = rom.prg, rom.chr
         self.state = self.prg[NEW_GAME_STATE:NEW_GAME_STATE + 64]
 
-    def _resolve(self, value):
-        """Values with bit 7 set are looked up in the save state.
-
-        They change with story progress; only the new-game value is used so far.
-        """
-        return self.state[value & 63] if value & 0x80 else value
-
     def region(self, index):
-        """8192 block numbers (256x32), then 512 sectors (64x8) of 4 bytes."""
+        """8192 block numbers (256x32), then 512 sectors (64x8) of 4 bytes.
+
+        Blocks with bit 7 set are looked up in the save state, at one of STORY."""
         blocks = self.prg[index * 2 * BANK:][:BANK]
         sectors = self.prg[(index * 2 + 1) * BANK + 0x1800:][:0x800]
-        return (bytes(self._resolve(b) & 0x7F for b in blocks)
+        if any(b & 0x80 and b & 63 not in STORY for b in blocks):
+            raise ValueError("the map depends on an unknown part of the save state")
+        return (blocks
                 + bytes(b & 63 for b in sectors))
 
     def tileset(self, index):
@@ -71,8 +71,8 @@ class World:
         # Two colour slots are reused for metadata and patched at load time.
         fill = colors[14]
         colors[12], colors[14] = 0x0F, 0x30
-        return (gfx.nes_palettes_to_gbc(self._resolve(c) & 63 for c in colors)
-                + bytes([self._resolve(fill) & 0x7F]))
+        return (gfx.nes_palettes_to_gbc(c & 63 for c in colors)
+                + bytes([fill & 0x7F]))
 
     def object_lists(self):
         for bank in OBJECT_BANKS:
@@ -86,9 +86,10 @@ class World:
                 yield records
 
     def doors(self):
-        """Per object list: [(x, y, to_x, to_y, to_facing, song)].
+        """Per object list: [(x, y, to_x, to_y, to_facing, song, facing, audible)].
 
-        Positions are in metatiles; song 0 keeps the current one."""
+        Positions are in metatiles; song 0 keeps the current one. The player has to
+        walk in facing this way, or any if None."""
         result = []
         for records in self.object_lists():
             doors = []
@@ -96,7 +97,9 @@ class World:
                 if r[0] & 63 in DOOR_TYPES:
                     x, y, to_x, to_y = struct.unpack_from("<4H", r)
                     doors.append((x >> 6, y >> 6, to_x >> 6, to_y >> 6,
-                                  (to_y & 7) >> 1, to_x & 63))
+                                  (to_y & 7) >> 1, to_x & 63,
+                                  None if r[0] & 63 == ANY_SIDE else (y & 7) >> 1,
+                                  r[0] & 63 == AUDIBLE))
             result.append(doors)
         return result
 

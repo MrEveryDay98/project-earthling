@@ -27,6 +27,9 @@ character numbers from 1. **[run]**
 | 30 | known PSI, 8 bytes, a bit each, most significant first |
 | 38 | name, 7 characters and a zero |
 
+No condition costs HP while walking: 200 steps each with a cold, poison, both and
+stone changed nothing. **[run]**
+
 With any of the upper four conditions, a character can't use anything; the others can
 still hand on or drop what they carry. **[run]**
 

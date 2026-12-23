@@ -1030,7 +1030,7 @@ uint8_t battle_meet(uint8_t objects) BANKED {
         before = 0;
         return 0;
     }
-    if (!(what & 7)) what = state.areas[(what >> 3) & 1];
+    if (!(what & 7)) what = state.story[(what >> 3) & 3];
     rate = (what & 7) + before;
     if (rate > 8) rate = 8;
     battle.random ^= DIV_REG;

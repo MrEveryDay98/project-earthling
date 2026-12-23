@@ -18,7 +18,10 @@ carry unrelated data. Three grids overlay it:
 `y >> 7 == 0` is unused by the map; that space holds text.
 
 **Block byte:** bit 7: the byte is an index (low 6 bits) into the save state,
-which supplies the real value. Bit 6: use the sector's second tileset. Bits 0-5:
+which supplies the real value. Two blocks are like that, with 1B and 1E: a way
+into a cave and a stretch of railway, both blocked in a new game until a script
+stores another block number there. The picture shows it when that place is next
+drawn. Bit 6: use the sector's second tileset. Bits 0-5:
 block number.
 
 **Sector (4 bytes*, 6 bits each):** area/palette, object list (and with it the
@@ -47,7 +50,7 @@ sideways movement. See `blocked()` in `engine/world.c` for the exact tests. Bits
 
 `0x29000 + area * 16`: four NES background palettes. Bytes 12 and 14 are the
 fill tileset and fill block instead, replaced by colours `$0F` and `$30` on
-load. Colours with bit 7 set are looked up in the save state.
+load. No area has colours with bit 7 set.
 
 ## Objects and doors
 
@@ -63,7 +66,11 @@ are the type. Types 1, 3 and 4 are doors:
 | 4 | destination x, low 6 bits: song to play on arrival, 0 to keep the current one |
 | 6 | destination y, low 3 bits: facing (0 up, 2 right, 4 down, 6 left) |
 
-How types 1, 3 and 4 differ is not known. The engine ignores required facing.
+A door of type 1 or 3 is solid. It opens for a player who walks against it in the
+required facing, and does nothing from other sides. Type 3 also makes noise 8.
+Type 4 lets the player step onto it from any side and then takes them away, as if
+from there. Doors have no lock: the story keeps ways shut with people and with the
+two blocks above. The port opens type 4 without the step.
 
 ## Player and new game
 
@@ -80,4 +87,5 @@ How types 1, 3 and 4 differ is not known. The engine ignores required facing.
 
 Tiles, collision and doors were compared with the original game running in an
 emulator: every metatile on the first screen, about 1000 random movement
-attempts there, and 8 randomly chosen doors.
+attempts there, and 8 randomly chosen doors. Later also 5 doors, each from the
+right side and from others, and both blocks before and after they change.

@@ -358,7 +358,8 @@ static void walk(void) {
     while (1) {
         x = PLAYER.r.x + way_x[way];
         y = PLAYER.r.y + way_y[way];
-        if (world_door(x, y, !finished)) {
+        solid = world_door(x, y, !finished);
+        if (solid == DOOR_OPEN) {
             if (finished) {
                 at_door = 1;
                 door_x = x;
@@ -369,10 +370,9 @@ static void walk(void) {
             }
             return;
         }
-        solid = 0;
         number = actor_at(x, y, ACTOR_TALKS | ACTOR_SOLID);
         if (number) {
-            solid = actor_get(number)->r.flags & ACTOR_SOLID;
+            solid |= actor_get(number)->r.flags & ACTOR_SOLID;
             if (!(actor_get(number)->r.flags & ACTOR_TALKS)) number = 0;
         }
         // Triggers inside walls work too.

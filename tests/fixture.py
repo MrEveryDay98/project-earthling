@@ -32,14 +32,14 @@ TELLER_SCRIPT = bytes((
     0x20, 50, 0x08, 7, 0, 0x00,                                      # 44-49
     0x08, 8, 0, 0x00))                                               # 50-53
 TRIGGER = (101, 204)  # invisible, inside a wall; speaks when walked into
-SOUP, STICK, CLUB, WHISTLE, FEATHER, CHART = range(20, 26)
+SOUP, STICK, CLUB, WHISTLE, FEATHER, CHART, CRUMBS = range(20, 27)
 MEND = items.PSI + 8
 # name, flags, equipment, field action, battle action, price
 GOODS = {
     SOUP: ("Soup", 0x7F, 0, 0x0B, 0, 8), STICK: ("Stick", 0x01, 5, 0, 0, 30),
     CLUB: ("Club", 0x01, 9, 0, 0, 40), WHISTLE: ("Whistle", 0x81, 0, 0x01, 0, 0),
     FEATHER: ("Feather", 0x01, 0, 0x1E, 0, 0), CHART: ("Chart", 0x01, 0, 0x22, 0, 0),
-    MEND: ("Mend", 1, 0xFF, 0x27, 0, 3 << 8)}
+    CRUMBS: ("Crumbs", 0x01, 0, 0x1F, 0, 0), MEND: ("Mend", 1, 0xFF, 0x27, 0, 3 << 8)}
 FEATHER_TO = (300, 400)
 HERBS, VARIATION = 7, 10
 # Talking to the statue: a question; yes reveals the ghost and states a number.
@@ -77,6 +77,12 @@ GIANT, MET = (239, 313), 12
 GIANT_SCRIPT = bytes((
     0x0A, 27, 0x12, MET, 19, 0x10, 0xFF, 0x10, 0xF8, 0x08, 8, 0, 0x00,  # offsets 6-18
     0x42, 6, 27, 0x10, MET, 0x08, 8, 0, 0x00))
+# Opens a wall, puts a weapon aside, goes elsewhere, where crumbs then lead back to,
+# and returns the weapon.
+KEEPER, STORY_BLOCK = (243, 318), (244 >> 2, 316 >> 2)
+KEEPER_SCRIPT = bytes((0x0A, 26, 0x17, 0x1B, 0, 0x62, 27, 0x3D)) + struct.pack(
+    "<2H", WARP_TO[0] << 6 | 5, WARP_TO[1] << 6 | 2) + bytes((
+    0x4E, 0x63, 27, 0x2D, 27, 0x08, 7, 0, 0x00, 0x08, 8, 0, 0x00))
 # Sells a train ride: along a bend, then a straight stretch elsewhere.
 STATION, TICKET = (220, 300), 0x90
 STATION_SCRIPT = bytes((0x0A, 11, 0x25, TICKET, 0x4A, 0x00))
@@ -392,7 +398,8 @@ def build():
     for x, y in TRACK_BLOCKS:
         put_block(x, y, TRACK)
     put_block(*STAIRS_BLOCK, STAIRS)
-    put_block((100 >> 2) + 2, (200 >> 2), 0x80 | 9)  # via saved state
+    put_block((100 >> 2) + 2, (200 >> 2), 0x80 | 0x1B)  # via saved state
+    put_block(*STORY_BLOCK, 0x80 | 0x1B)
 
     for area in (AREA_A, AREA_B, AREA_C):
         prg[world.AREAS + area * 16:world.AREAS + area * 16 + 16] = bytes(
@@ -405,7 +412,7 @@ def build():
             struct.pack_into("<H", prg, at + i * 2, 0x8000 + count * 2)
     at = 0x10 * 0x2000  # ...except number 7, with one door and one non-door
     struct.pack_into("<H", prg, at + 14, 0x8040)
-    struct.pack_into("<22H", prg, at + 0x40, 0x8120, *range(0x8140, 0x8640, 64), 0)
+    struct.pack_into("<23H", prg, at + 0x40, 0x8120, *range(0x8140, 0x8680, 64), 0)
     x, y, to_x, to_y = DOOR
     struct.pack_into("<4H", prg, at + 0x120, x << 6 | 1, y << 6 | 2, to_x << 6 | DOOR_SONG,
                      to_y << 6 | 4)
@@ -448,6 +455,9 @@ def build():
     x, y = GIANT
     struct.pack_into("<3H", prg, at + 0x600, x << 6 | 0x10, y << 6 | 4, 0x8000)
     prg[at + 0x606:at + 0x606 + len(GIANT_SCRIPT)] = GIANT_SCRIPT
+    x, y = KEEPER
+    struct.pack_into("<3H", prg, at + 0x640, x << 6 | 0x10, y << 6 | 4, 0x8000)
+    prg[at + 0x646:at + 0x646 + len(KEEPER_SCRIPT)] = KEEPER_SCRIPT
     put_ride(prg)
     for i in range(items.COUNT):
         struct.pack_into("<H", prg, items.ITEMS + i * 8, 0x8000)
@@ -464,7 +474,7 @@ def build():
 
     struct.pack_into("<2H", prg, world.NEW_GAME_STATE + 4,
                      (START[0] - 8) << 6 | FIRST_SONG, (START[1] - 7) << 6 | 4)
-    prg[world.NEW_GAME_STATE + 9] = WALL
+    prg[world.NEW_GAME_STATE + 0x1B] = WALL
     for frame in range(8):
         struct.pack_into("<HBB", prg, world.SPRITES + frame * 4, 0x8100, 0, 0x1D)
     for opened in range(2):  # the gift box

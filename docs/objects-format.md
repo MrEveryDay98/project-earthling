@@ -168,7 +168,7 @@ instruction chose.
 | 12 flag T | 3 | T if the flag is clear |
 | 13, 14, 15 n | 2 | decrement, increment, zero counter n (0x7660 + n) |
 | 16 n value T | 4 | T if counter n is below the value |
-| 17 n value | 3 | store a byte in the save state at 0x7400 + n |
+| 17 n value | 3 | store a byte in the save state at 0x7400 + n; only 1B to 1E are used, see [rom-format.md](rom-format.md) **[run]** |
 | 18 T | 2 | choose a character; T on cancel |
 | 19 n | 2 | select character n, who need not be in the party **[run]** |
 | 1A n T | 3 | is the selected character n |
@@ -206,7 +206,7 @@ instruction chose.
 | 45 | 1 | multiply the number by the party members, without those who have fainted except the first |
 | 46-4B, 4D | 2, except 4A and 4D: 1 | vehicles, see below **[run]** |
 | 4C n | 2 | back on foot, facing n **[run]** |
-| 4E | 1 | store the party's saved data **[?]** |
+| 4E | 1 | crumbs of everybody in the party lead to the place that 3D just set **[run]** |
 | 4F T | 2 | is the object at its original position |
 | 50, 60 T | 2 | T if HP, PP is below the maximum |
 | 51, 61 n | 2 | restore n HP, PP |
@@ -218,7 +218,8 @@ instruction chose.
 | 58 | 1 | select the cash as the number |
 | 5A n | 2 | change the map's music |
 | 5B, 5C, 5D n | 2 | play a sound on 0x07F0, 0x07F1, 0x07F3 |
-| 62, 63 T | 2 | put aside, recall one item |
+| 62 T | 2 | take the character's weapon off and keep it at 0x7680; T if there is none |
+| 63 T | 2 | select the kept item; T if there is none |
 | 65 T | 2 | T unless all eight bits at 0x761E are set |
 | 66 | 1 | ask for the player's own name, see [title-format.md](title-format.md) **[run]** |
 | 5F | 1 | characters 1 and 2 learn to teleport |
@@ -316,12 +317,11 @@ After 3, 6 and 7 the party arrives behind each other, not on one place. **[run]*
 ### In the port
 
 `engine/script.c` runs this bytecode as it is. A script ends at the first opcode
-it does not support: 41, 44, 4E, 62-64, 6A and 6B. `engine/motion.c` moves the
+it does not support: 64, 6A and 6B. `engine/motion.c` moves the
 party and everything on paths, and `engine/effects.c` has the palette effects.
 These differ from the source:
 
-- 1F: shown in the window's border. 5B-5D: silent. 17: ignored.
-- 57: gives the experience needed for level 2, as nobody has gained any.
+- 1F: shown in the window's border. 5B-5D: silent.
 - 09, 37: B counts as "no" and "cancel".
 - 3C: silent. 4 and 5 only fade to blue, and 7 only fades out.
 - The list of objects stays the same until paths and all vehicles but the train

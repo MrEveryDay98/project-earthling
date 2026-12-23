@@ -76,8 +76,7 @@ size; scroll it with the D-pad.
 All 52 songs are converted. The first room, doors, scripts and battles choose the
 song. The two drum samples are imitated with noise.
 
-Not working yet: the ending and sound effects. Map pieces that change with the story
-stay in their new-game state, and doors the story locks are always open.
+Not working yet: the ending and sound effects.
 
 ## Layout
 

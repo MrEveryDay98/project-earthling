@@ -50,12 +50,17 @@ class WorldTest(unittest.TestCase):
     def setUp(self):
         self.world = world.World(fixture.build())
 
-    def test_region_masks_and_resolves(self):
+    def test_region(self):
         x, y = fixture.START
         region = self.world.region(y >> 7)
         row = (y >> 2 & 31) * 256 + (x >> 2)
         self.assertEqual(region[row + 256], fixture.WALL)
-        self.assertEqual(region[row + 2], fixture.WALL)  # from the saved state
+        self.assertEqual(region[row + 2], 0x9B)  # from the saved state
+        rom = fixture.build()
+        prg = bytearray(rom.prg)
+        prg[(y >> 7) * 0x4000 + row] = 0x9A  # a part no script changes
+        with self.assertRaises(ValueError):
+            world.World(dataclasses.replace(rom, prg=bytes(prg))).region(y >> 7)
         sector = 0x2000 + (y >> 4 & 7) * 256 + (x >> 4) * 4
         self.assertEqual(region[sector:sector + 4],
                          bytes((fixture.AREA_A, 7, fixture.CHR_A, fixture.CHR_B)))
@@ -69,7 +74,7 @@ class WorldTest(unittest.TestCase):
     def test_doors_and_start(self):
         doors = self.world.doors()
         self.assertEqual(len(doors), 64)
-        self.assertEqual(doors[7], [fixture.DOOR + (2, fixture.DOOR_SONG)])
+        self.assertEqual(doors[7], [fixture.DOOR + (2, fixture.DOOR_SONG, 1, False)])
         self.assertEqual(sum(map(len, doors)), 1)
         self.assertEqual(self.world.start(), fixture.START)
         self.assertEqual(self.world.first_song(), fixture.FIRST_SONG)
@@ -118,7 +123,7 @@ class ActorsTest(unittest.TestCase):
     def test_records(self):
         lists, chunks = actors.pack_actors(world.World(fixture.build()), 0x4000)
         self.assertEqual(list(lists), [7])
-        self.assertEqual(lists[7][:4], bytes((20, fixture.LIST_CHR, 0x74, 0)))
+        self.assertEqual(lists[7][:4], bytes((21, fixture.LIST_CHR, 0x74, 0)))
         statue, _, ghost, gift = [
             struct.unpack_from("<2H5BH2BHB", lists[7], 4 + i * 16) for i in range(4)]
         solid = actors.SOLID | actors.TALKS
@@ -181,7 +186,7 @@ class ActorsTest(unittest.TestCase):
         prg = fixture.build().prg
         self.assertEqual(party.characters(prg), fixture.characters())
         self.assertEqual(party.rules(prg), bytes((fixture.VARIATION,)) * 128 + struct.pack(
-            "<2H5B", *fixture.FEATHER_TO, 2, 0, fixture.HERBS, 0, 0)
+            "<2H7B", *fixture.FEATHER_TO, 2, 0, fixture.HERBS, 0, 0, 0, fixture.WALL)
             + struct.pack("<2H2B", *fights.DEFEAT, 0, fights.SONG) * 2)
 
 

@@ -40,14 +40,14 @@ enum {
 #define START_SIZE 13
 
 // ASSET_RULES: variation in percent, destination (x, y, facing, song), herbs,
-// encounters of two areas that change with the story, two more destinations,
+// what the story changes (see state.h), two more destinations,
 // all colours of the NES, whether flashes are soft
 #define RULES_HOOK 128
 #define RULES_HERBS 134
-#define RULES_AREAS 135
-#define RULES_DEFEAT 137
-#define RULES_COLORS 149
-#define RULES_SOFT 277
+#define RULES_STORY 135
+#define RULES_DEFEAT 139
+#define RULES_COLORS 151
+#define RULES_SOFT 279
 
 typedef struct {
     uint8_t name[16]; // zero-terminated characters

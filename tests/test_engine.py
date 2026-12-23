@@ -2,6 +2,7 @@
 
 Set EARTHLING_ROM to your own dump to walk the real world as well.
 """
+import dataclasses
 import functools
 import os
 import random
@@ -45,6 +46,7 @@ class Model:
     def __init__(self, rom):
         self.a = {(k, i): blob for k, i, blob in convert.assets(rom)}
         self.doors = world.World(rom).doors()
+        self.story = bytearray(self.a[pack.RULES, 0][135:139])
         self.x, self.y = world.World(rom).start()
         self.sector = self.sector_at(self.x, self.y)
 
@@ -59,6 +61,8 @@ class Model:
         sector = self.sector_at(x, y)
         if sector and sector[0] == area:
             block = self.a[pack.REGION, y >> 7][(y >> 2 & 31) * 256 + (x >> 2)]
+        if block & 0x80:
+            block = self.story[block & 3]
         half = block >> 6
         tileset = self.a[pack.TILESET, self.sector[2 + half]]
         at = (block & 63) * 16 + (y & 3) * 4 + (x & 3)
@@ -74,6 +78,8 @@ class Model:
         x, y = self.x + STEPS[key][0], self.y + STEPS[key][1]
         for door in self.doors[self.sector[1]]:
             if door[:2] == (x, y):
+                if door[6] not in (None, list(STEPS).index(key)):
+                    return False
                 self.x, self.y = door[2:4]
                 self.sector = self.sector_at(self.x, self.y)
                 return True
@@ -114,6 +120,9 @@ class Machine:
         path.write_bytes(pack.link(engine(), pack.build((*a, b) for a, b in assets.items())))
         self.path, self.sound = str(path), sound
         self.model = Model(rom)
+        if start:
+            self.model.x, self.model.y = start
+            self.model.sector = self.model.sector_at(*start)
         self.switch_on()
 
     def switch_on(self):
@@ -174,6 +183,43 @@ class EngineTest(unittest.TestCase):
         machine.gb.button("select", 5)
         machine.gb.tick(90, False)
         machine.check(self)
+
+    def test_story(self):
+        x, y = fixture.KEEPER
+        bag = [fixture.CRUMBS] + [0] * 7 + [fixture.CLUB]  # wears it
+        machine = self.start(fixture.build(), actors=True, start=(x, y + 1), bag=bag)
+        gb = machine.gb
+        machine.check(self)
+        self.answer(gb, "right", "up")
+        self.assertAt(gb, (x, y + 1))
+        self.assertEqual(self.answer(gb, "a")[0], "I count 40.")  # the club's price
+        self.answer(gb, "a")
+        machine.model.x, machine.model.y = fixture.WARP_TO
+        machine.model.story[3] = fixture.OPEN
+        machine.check(self)
+        self.answer(gb, "start", "a")
+        self.assertEqual(self.rows(gb, 1, 3), [text.char(0xFF) + "Crumbs", " Club", ""])
+        self.answer(gb, "b", "b", *["left"] * 4)
+        self.assertAt(gb, (fixture.WARP_TO[0] - 4, fixture.WARP_TO[1]))
+        self.answer(gb, "up")
+        self.assertAt(gb, (fixture.WARP_TO[0] - 4, fixture.WARP_TO[1] - 1))  # in the block
+        self.answer(gb, "start", "a", "a", "a", "a")
+        gb.tick(120, False)
+        self.assertAt(gb, fixture.WARP_TO)
+
+    def test_door_sides(self):
+        x, y = fixture.DOOR[:2]
+        for any_side in (False, True):
+            rom = fixture.build()
+            if any_side:
+                prg = bytearray(rom.prg)
+                prg[0x20120] += world.ANY_SIDE - 1  # the type of the only door
+                rom = dataclasses.replace(rom, prg=bytes(prg))
+            machine = self.start(rom, start=(x, y + 1))
+            self.assertEqual(machine.press("up"), any_side)
+            machine.check(self)
+            self.answer(machine.gb, "up")
+            self.assertAt(machine.gb, (machine.model.x, machine.model.y - any_side))
 
     def test_black_while_loading(self):
         gb = self.start(fixture.build(), start=(fixture.DOOR[0] - 1, fixture.DOOR[1])).gb

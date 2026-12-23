@@ -21,6 +21,9 @@
 #define WORLD_SIZE 1024 // metatiles per side
 #define REGIONS 8
 #define NONE 0xFF
+#define SOUND_DOOR (SOUND_NOISE + 8)
+#define DOOR_AUDIBLE 0x80
+#define DOOR_ANY_SIDE 4
 
 // Region layout
 #define SECTORS 0x2000
@@ -47,6 +50,7 @@ typedef struct {
     uint16_t to_x, to_y;
     uint8_t to_facing;
     uint8_t song;
+    uint8_t facing; // needed to go in, or DOOR_ANY_SIDE; bit 7: with a sound
 } door_t;
 
 typedef struct {
@@ -94,6 +98,7 @@ static void read_cell(uint16_t x, uint16_t y, cell_t *out) {
             block = asset->data[((uint16_t)((uint8_t)(y >> 2) & 31) << 8) + (uint8_t)(x >> 2)];
         }
     }
+    if (block & 0x80) block = state.story[block & 3];
     set = (block >> 6) & 1;
     index = ((uint16_t)(block & 63) << 4) | (((uint8_t)y & 3) << 2) | ((uint8_t)x & 3);
     asset = &tilesets[set];
@@ -224,13 +229,18 @@ uint8_t world_in_list(uint16_t x, uint16_t y) {
 uint8_t world_door(uint16_t x, uint16_t y, uint8_t enter) {
     KEEP_BANK;
     const door_t *door;
-    uint8_t left;
-    if (!doors.data) return 0;
+    uint8_t left, facing, found = DOOR_NONE;
+    if (!doors.data) return DOOR_NONE;
     pack_map(&doors);
     door = (const door_t *)(doors.data + 1);
     for (left = doors.data[0]; left; left--, door++) {
         if (door->x == x && door->y == y) {
+            found = DOOR_SHUT;
+            facing = door->facing & 7;
+            if (facing != PLAYER.r.facing && facing != DOOR_ANY_SIDE) break;
+            found = DOOR_OPEN;
             if (!enter) break;
+            if (door->facing & DOOR_AUDIBLE) sound_play(SOUND_DOOR);
             PLAYER.r.x = door->to_x;
             PLAYER.r.y = door->to_y;
             PLAYER.r.facing = door->to_facing;
@@ -240,7 +250,7 @@ uint8_t world_door(uint16_t x, uint16_t y, uint8_t enter) {
         }
     }
     RESTORE_BANK;
-    return left != 0;
+    return found;
 }
 
 void world_advance(int8_t dx, int8_t dy) {
