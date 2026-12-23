@@ -33,8 +33,11 @@
 #define ROUTES_CHUNK 2 // of the scripts, where the train's routes are
 #define ROUTES 0x1DE6
 
+// The aeroplane rises 3 metatiles above the player, whom the camera keeps
+// following. In the source game it is 5, which would be off this screen.
 #define TAKE_OFF 0x0F
 #define LANDING 0xF8
+#define CLIMB 3
 
 typedef struct {
     uint8_t actor; // 0 = unused
@@ -59,7 +62,7 @@ static uint8_t forced; // what the player must do, or 0
 static uint8_t last_way[PARTY], last_facing[PARTY];
 static uint8_t figures[PARTY]; // shown now: number in the asset + 1, 0 = nothing
 static uint8_t vehicle;
-static uint8_t height; // counts the ticks of taking off and landing
+static uint8_t height; // of the aeroplane: counts the ticks of taking off and landing
 static asset_t rails;
 static uint16_t rail; // offset of what the train does next
 static uint8_t rail_command, rail_ticks;
@@ -112,7 +115,7 @@ static uint8_t figure_of(uint8_t i) {
     uint8_t character = state.party[i];
     if (vehicle == ABSENT) return 0;
     if (vehicle == TRAIN) return i < 2 ? 2 * CHARACTERS + 4 + i : 0;
-    if (i && vehicle) return 0;
+    if (i != (vehicle == AEROPLANE) && vehicle) return 0;
     if (vehicle >= AEROPLANE && vehicle <= BOAT) return 2 * CHARACTERS + 1 + vehicle - AEROPLANE;
     if (character && (MEMBER(i)->condition & CONDITION_FAINTED)) character += CHARACTERS;
     return character;
@@ -150,7 +153,7 @@ static void show_party(void) {
             actor->r.frames = figure.frames;
             if (figure.sprites > 4) {
                 bank = number > 2 * CHARACTERS && vehicle != TRAIN ? CHR_VEHICLES : CHR_EVE;
-                actors_load_chr(bank, 1, LCDC_REG & LCDCF_ON);
+                actors_load_chr(bank, 1);
             }
         }
         figures[i] = number;
@@ -189,20 +192,21 @@ static void shift(actor_t *actor, uint8_t direction) {
     actor->pace = PLAYER.pace;
 }
 
-static void move_followers(void) {
+// They stand still when the player does, unless they are to gather.
+static void move_followers(uint8_t gathering) {
     actor_t *actor = &actors[1];
     uint8_t i, ahead = way, facing = PLAYER.r.facing, mine;
     if (vehicle) return;
     for (i = 1; i != PARTY && figures[i]; i++, actor++) {
-        if (ahead & NOWHERE) return;
+        if ((ahead & NOWHERE) && !gathering) return;
         mine = last_facing[i];
         last_facing[i] = facing;
         actor->r.facing = facing = mine;
         mine = last_way[i];
         last_way[i] = ahead;
         ahead = mine;
-        if (mine & NOWHERE) return;
-        shift(actor, mine);
+        if (!(mine & NOWHERE)) shift(actor, mine);
+        else if (!gathering) return;
     }
 }
 
@@ -379,13 +383,14 @@ static void drive(void) {
 }
 
 static void fly(void) {
-    PLAYER.r.facing = way;
-    if (!height) return;
-    if (height < 0x80) {
-        if (--height < 5) way = 7;
-    } else {
-        if (height++ < 0xFD) way = 5;
+    uint8_t climb = 0;
+    if (height & 0x80) {
+        if (height++ < LANDING + CLIMB) climb = 5;
+    } else if (height && --height < CLIMB) {
+        climb = 7;
     }
+    actors[1].r.facing = PLAYER.r.facing = way;
+    shift(&actors[1], climb ? climb : way);
 }
 
 static uint8_t rail_byte(void) {
@@ -457,7 +462,7 @@ static uint8_t tick(uint8_t wanted) {
         world_advance(0, 0);
         return 1;
     }
-    move_followers();
+    move_followers(0);
     world_advance(way_x[way], way_y[way]);
     return 1;
 }
@@ -480,10 +485,12 @@ uint8_t motion_run(void) BANKED {
     return 0;
 }
 
-void motion_step(uint8_t direction) BANKED {
+uint8_t motion_step(uint8_t direction) BANKED {
+    uint8_t moved;
     motion_party();
-    tick(direction << 1);
+    moved = tick(direction << 1);
     if (touched) script_run(touched, EVENT_TOUCH, PLAYER.r.facing);
+    return moved;
 }
 
 void motion_arrive(void) BANKED {
@@ -506,10 +513,26 @@ void motion_arrive(void) BANKED {
     update_busy();
 }
 
+// The others walk to where the player is before all get in.
+static void board(void) {
+    uint8_t i;
+    motion_party();
+    way = NOWHERE;
+    for (i = 1; i != PARTY && figures[i]; i++) {
+        move_followers(1);
+        world_advance(0, 0);
+    }
+    for (i = 0; i != 3; i++) {
+        PLAYER.pace = 2; // half a tick
+        world_advance(0, 0);
+    }
+}
+
 void motion_ride(uint8_t new_vehicle, uint8_t argument) BANKED {
-    uint8_t old = vehicle;
+    if (!vehicle && new_vehicle && new_vehicle != TRAIN) board();
     vehicle = new_vehicle;
     PLAYER.pace = paces[vehicle];
+    PLAYER.r.movement = vehicle == BOAT ? ANIMATED : STILL; // it rocks on the waves
     height = vehicle == AEROPLANE ? TAKE_OFF : 0;
     if (vehicle == TRAIN) {
         pack_find(ASSET_SCRIPTS, ROUTES_CHUNK, &rails);
@@ -521,6 +544,7 @@ void motion_ride(uint8_t new_vehicle, uint8_t argument) BANKED {
         PLAYER.r.facing = argument >> 1;
     } else if (vehicle != ABSENT) {
         PLAYER.r.facing = argument;
+        if (vehicle == AEROPLANE) place(1, argument);
     }
     show_party();
     update_busy();

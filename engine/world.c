@@ -71,11 +71,11 @@ static uint8_t in_world(uint16_t x, uint16_t y) {
     return x < WORLD_SIZE && y < WORLD_SIZE && regions[(uint8_t)(y >> 7)].data;
 }
 
-static void read_sector(uint16_t x, uint16_t y, sector_t *out) {
+static const sector_t *find_sector(uint16_t x, uint16_t y) {
     const asset_t *region = &regions[(uint8_t)(y >> 7)];
     pack_map(region);
-    memcpy(out, region->data + SECTORS + ((uint16_t)((uint8_t)(y >> 4) & 7) << 8)
-                    + ((uint8_t)(x >> 4) << 2), sizeof(sector_t));
+    return (const sector_t *)(region->data + SECTORS + ((uint16_t)((uint8_t)(y >> 4) & 7) << 8)
+                              + ((uint8_t)(x >> 4) << 2));
 }
 
 static void read_cell(uint16_t x, uint16_t y, cell_t *out) {
@@ -83,12 +83,10 @@ static void read_cell(uint16_t x, uint16_t y, cell_t *out) {
     uint16_t index;
     const asset_t *asset;
     const uint8_t *tiles;
-    sector_t sector;
 
     if (in_world(x, y)) {
-        read_sector(x, y, &sector);
         // Neighbouring areas are hidden behind the fill block.
-        if (sector.area == current.area) {
+        if (find_sector(x, y)->area == current.area) {
             asset = &regions[(uint8_t)(y >> 7)]; // still mapped
             block = asset->data[((uint16_t)((uint8_t)(y >> 2) & 31) << 8) + (uint8_t)(x >> 2)];
         }
@@ -141,12 +139,11 @@ static void enter_sector(uint8_t force) {
     uint8_t i, list;
 
     if (!in_world(PLAYER.r.x, PLAYER.r.y)) return;
-    read_sector(PLAYER.r.x, PLAYER.r.y, &next);
+    memcpy(&next, find_sector(PLAYER.r.x, PLAYER.r.y), sizeof(next));
     if (!force && next.area != current.area) return; // only doors change area
     for (i = 0; i != 2; i++) {
         if (force || next.chr[i] != current.chr[i]) {
             pack_find(ASSET_TILESET, next.chr[i], &tilesets[i]);
-            if (!force) vsync();
             pack_load_chr_bank(next.chr[i], i ? 0x94 : 0x90);
         }
     }
@@ -155,10 +152,10 @@ static void enter_sector(uint8_t force) {
     }
     list = motion_busy & MOTION_HIDES_ACTORS ? NONE : next.objects;
     if (force == RETURN) {
-        actors_load_tiles(0);
+        actors_load_tiles();
     } else if (force || (list != actor_list && !(motion_busy & MOTION_KEEPS_ACTORS))) {
         actor_list = list;
-        actors_load(actor_list, !force);
+        actors_load(actor_list);
     }
     if (force && pack_find(ASSET_AREA, 0, &area)) {
         pack_map(&area);
@@ -201,10 +198,10 @@ uint8_t world_collision(uint16_t x, uint16_t y) {
 }
 
 uint8_t world_in_list(uint16_t x, uint16_t y) {
-    sector_t sector;
+    const sector_t *sector;
     if (!in_world(x, y)) return 0;
-    read_sector(x, y, &sector);
-    return sector.objects == current.objects && sector.area == current.area;
+    sector = find_sector(x, y);
+    return sector->objects == current.objects && sector->area == current.area;
 }
 
 uint8_t world_door(uint16_t x, uint16_t y, uint8_t enter) {
@@ -239,9 +236,11 @@ void world_advance(int8_t dx, int8_t dy) {
         PLAYER.offset_y = -(dy << 4);
         enter_sector(0);
         if (dx) draw_edge(dx > 0 ? RIGHT : LEFT);
-        if (dy) draw_edge(dy > 0 ? DOWN : UP);
     }
-    for (i = 0; i != 16; i += PLAYER.pace) present();
+    present();
+    // Both edges in one frame take too long. This one cannot be seen yet.
+    if (dy) draw_edge(dy > 0 ? DOWN : UP);
+    for (i = PLAYER.pace; i != 16; i += PLAYER.pace) present();
     RESTORE_BANK;
 }
 
@@ -329,7 +328,7 @@ void world_init(void) {
 }
 
 void world_run(void) {
-    uint8_t keys, previous = J_SELECT;
+    uint8_t keys, moved, previous = J_SELECT;
     show(0);
     while (1) {
         keys = joypad();
@@ -343,10 +342,11 @@ void world_run(void) {
             keys = joypad();
         }
         previous = keys;
-        if (keys & J_DOWN) motion_step(DOWN);
-        else if (keys & J_UP) motion_step(UP);
-        else if (keys & J_LEFT) motion_step(LEFT);
-        else if (keys & J_RIGHT) motion_step(RIGHT);
-        present();
+        moved = 0;
+        if (keys & J_DOWN) moved = motion_step(DOWN);
+        else if (keys & J_UP) moved = motion_step(UP);
+        else if (keys & J_LEFT) moved = motion_step(LEFT);
+        else if (keys & J_RIGHT) moved = motion_step(RIGHT);
+        if (!moved) present();
     }
 }

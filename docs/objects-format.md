@@ -223,8 +223,8 @@ instruction chose.
 | 66 | 1 | ask for the player's own name, see [title-format.md](title-format.md) **[run]** |
 | 5F | 1 | characters 1 and 2 learn to teleport |
 | 64 | 1 | the party dances on a stage; music 0x23 |
-| 67 | 1 | darken the background by one step of brightness |
-| 68 | 1 | flash the palette 20 times in three pale tints |
+| 67 | 1 | darken the background: 0x10 less for each colour but number 14 |
+| 68 | 1 | show 0x34, 0x38 and 0x30 for a frame each, 20 times |
 | 69 | 1 | shake the picture sideways by 4 pixels, 16 times |
 | 6A | 1 | four sprites meet at the object, then the screen turns white |
 | 56, 6B | 1 | special scenes **[?]** |
@@ -271,14 +271,16 @@ other tick while moving, for the other leg. **[code]**
 
 ### Vehicles
 
-The followers are not drawn in most of them. n is a facing 0-7. **[run]**
+Before 46-49 and 4B the followers walk to the player's place, one tick each, and
+24 more frames pass. They are not drawn during the ride, except in 4B. n is a
+facing 0-7. **[run]**
 
 | Opcode | Vehicle | Pixels per frame | Movement |
 |---|---|---|---|
 | 46 n | none: the party disappears | 1 | none, until 4C |
-| 47 n | aeroplane | 4 | on paths, through everything; the last 5 of 15 ticks after boarding go up and left |
+| 47 n | aeroplane | 4 | on paths, through everything; the last 5 of 15 ticks after boarding go up and left, but the camera only goes left |
 | 48 n | tank | 2 | free, over collision bit 6 |
-| 49 n | boat | 1 | free, over collision bit 6 |
+| 49 n | boat | 1 | free, over collision bit 6; changes its picture every 8 frames |
 | 4A | train | 4 | on its own route; see below |
 | 4B n | ropeway | 1 | on paths, through everything; the player is drawn as usual |
 | 4D | | | the aeroplane lands: down and left for 5 ticks |
@@ -317,6 +319,8 @@ These differ from the source:
 - 3C: silent. 4 and 5 only fade to blue, and 7 only fades out.
 - The list of objects stays the same until paths and all vehicles but the train
   have come to an end, also where another list begins.
+- The aeroplane rises 3 metatiles instead of 5, which would be off the screen.
+  The player's position stays on the ground below it.
 - Character 6 always lifts the same leg.
 - B does not make the player run.
 

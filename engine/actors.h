@@ -50,16 +50,16 @@ extern actor_t actors[MAX_ACTORS];
 
 extern uint8_t actors_script_chunk; // the ASSET_SCRIPTS id for this list
 
-// Loads an object list and its sprite tiles, waiting for vblank if display_on.
-void actors_load(uint8_t list, uint8_t display_on);
-void actors_load_tiles(uint8_t display_on); // only the tiles, once more
+// Loads an object list and its sprite tiles.
+void actors_load(uint8_t list);
+void actors_load_tiles(void); // only the tiles, once more
 // Advances every actor by one frame.
 void actors_update(void);
 // Centres the camera on the player and rebuilds all hardware sprites.
 void actors_draw(void);
 extern uint16_t camera_x, camera_y; // in pixels
 // Loads 128 sprite tiles into half 0 or 1 of VRAM bank 1; safe in banked code.
-void actors_load_chr(uint8_t bank, uint8_t half, uint8_t display_on);
+void actors_load_chr(uint8_t bank, uint8_t half);
 // Hides sprites that reach below a screen line, where the window will open.
 void actors_hide_below(uint8_t line);
 // Applies the story flags that decide which actors exist.

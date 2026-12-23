@@ -84,6 +84,8 @@ void pack_load_chr_bank(uint8_t bank, uint8_t page) {
     HDMA2_REG = (uint8_t)source;
     HDMA3_REG = page;
     HDMA4_REG = 0;
+    // Finding the data takes a while, so only now wait until VRAM is free.
+    if (LCDC_REG & LCDCF_ON) vsync();
     HDMA5_REG = 63; // general-purpose DMA, 64 tiles
     VBK_REG = VBK_BANK_0;
 }

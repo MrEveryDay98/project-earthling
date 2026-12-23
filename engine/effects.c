@@ -5,6 +5,8 @@
 
 #include <gb/cgb.h>
 
+#include "pack.h"
+
 #define COLORS 64 // 32 for the background, 32 for sprites
 #define MAP_COLORS 16
 #define STEPS 4
@@ -47,9 +49,7 @@ static void tint(palette_color_t to, uint8_t step, uint8_t count) {
     for (i = 0; i != count; i++) mixed[i] = step == STEPS ? to : mix(kept[i], to, step);
     vsync();
     set_bkg_palette(0, count == COLORS ? 8 : count >> 2, mixed);
-    if (count != COLORS) return;
-    vsync();
-    set_sprite_palette(0, 8, mixed + COLORS / 2);
+    if (count == COLORS) set_sprite_palette(0, 8, mixed + COLORS / 2);
 }
 
 static void wait(uint8_t frames) {
@@ -57,7 +57,7 @@ static void wait(uint8_t frames) {
 }
 
 void effect_flash(void) BANKED {
-    static const palette_color_t tints[3] = {RGB(31, 24, 30), RGB(31, 28, 18), RGB(31, 31, 31)};
+    static const palette_color_t tints[3] = {RGB(31, 23, 31), RGB(28, 28, 15), RGB(31, 31, 31)};
     uint8_t i;
     keep();
     for (i = 0; i != 60; i++) tint(tints[i % 3], STEPS, COLORS);
@@ -69,26 +69,31 @@ void effect_leave(uint8_t how) BANKED {
     uint8_t i;
     if (how == LEAVE_FLASHING) effect_flash();
     if (how == LEAVE_WHITE) to = RGB(31, 31, 31);
-    if (how == LEAVE_WHIRL || how == LEAVE_STARS) to = RGB(0, 14, 29);
+    if (how == LEAVE_WHIRL || how == LEAVE_STARS) to = RGB(0, 12, 31);
     keep();
     for (i = 1; i <= STEPS; i++) {
         tint(to, i, COLORS);
-        wait(3);
+        wait(4);
     }
     DISPLAY_OFF;
     tint(0, 0, COLORS);
 }
 
+// A NES colour is a hue and 16 times its brightness, which goes down by one.
 void effect_darken(void) BANKED {
-    palette_color_t color;
-    uint8_t i;
+    static palette_color_t nes[64];
+    static uint8_t numbers[MAP_COLORS]; // so far
+    uint8_t i, n;
     keep();
+    pack_read(ASSET_RULES, 0, RULES_COLORS, nes, sizeof(nes));
     for (i = 0; i != MAP_COLORS; i++) {
-        color = kept[i];
-        // A step down in each part, stopping at 0.
-        kept[i] = ((color & 0x7C00) > 0x2000 ? (color & 0x7C00) - 0x2000 : 0)
-            | ((color & 0x03E0) > 0x0100 ? (color & 0x03E0) - 0x0100 : 0)
-            | ((color & 0x001F) > 0x0008 ? (color & 0x001F) - 0x0008 : 0);
+        if (i == 14) continue; // used by the original's windows
+        n = numbers[i];
+        // White and black have several numbers.
+        if (nes[n] != kept[i])
+            for (n = 63; n && nes[n] != kept[i]; n--);
+        numbers[i] = n = n < 16 ? 15 : n - 16;
+        kept[i] = nes[n];
     }
     tint(0, 0, MAP_COLORS);
 }

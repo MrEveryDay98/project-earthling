@@ -709,6 +709,37 @@ class EngineTest(unittest.TestCase):
         self.answer(gb, "up", "up", "up")
         self.assertAt(gb, (x, y - 2))
 
+    def test_aeroplane(self):
+        x, y = fixture.JOINER
+        gb = self.start(fixture.build(), actors=True, start=(x + 1, y)).gb
+        copies = []
+        rom = gb.memory[0, 0:0x3FFF]  # sprite tiles may only be copied in vblank
+        for at in range(0x3FFE):
+            if rom[at] == 0xE0 and rom[at + 1] == 0x55:  # ldh (HDMA5), a
+                gb.hook_register(0, at, lambda _: copies.append(
+                    (gb.memory[0xFF40] & 0x80, gb.memory[0xFF44])), None)
+        self.answer(gb, "left", "a", "a", *["down"] * 6, "left")
+        x, y = fixture.PILOT
+        self.assertAt(gb, (x + 1, y))
+        self.assertIn(beside(0, -1), self.sprites(gb))
+        alone = len(self.sprites(gb)) - 2
+        copies.clear()
+        gb.button("a", 4)
+        gb.tick(36, False)  # the other two take a step each to get there
+        self.assertEqual(self.sprites(gb).count(beside(0, 0)), 3)
+        flying = set()
+        for _ in range(170):
+            gb.tick(1, False)
+            flying.update(self.sprites(gb))
+        self.assertEqual(copies, [(0x80, copies[0][1])] * 2)
+        self.assertGreaterEqual(copies[0][1], 144)
+        heights = {y for _, y in flying if y > 100}  # of the aeroplane's first sprite
+        self.assertEqual(max(heights) - min(heights), 3 * 16)
+        self.assertAt(gb, (x + 1 - 19, y))
+        self.assertEqual(self.sprites(gb).count(beside(0, 0)), 3)
+        self.answer(gb, "down")
+        self.assertAt(gb, (x + 1 - 19, y + 1))
+
     def test_train(self):
         x, y = fixture.STATION
         gb = self.start(fixture.build(), actors=True, start=(x, y + 1)).gb

@@ -68,6 +68,9 @@ SPINNER, SHAKER = (252, 322), (248, 322)
 MARKER, MARKED = (245, 298), 11  # sets this flag when near
 FLEER = (240, 297)  # runs away if the flag is set
 FLEER_SCRIPT = bytes((0x0A, 13, 0x12, MARKED, 13, 0x3B, 0x26, 0x00))
+PILOT = (239, 308)  # flies the party 19 to the left
+PILOT_PATHS = bytes((0x16, 14, 0)), bytes((0x16, 5, 0))
+PILOT_SCRIPT = bytes((0x0A, 19, 0x47, 6, 0x3E, 0x10, 0x87, 0x4D, 0x3E, 0x18, 0x87, 0x4C, 4, 0x00))
 # Sells a train ride: along a bend, then a straight stretch elsewhere.
 STATION, TICKET = (220, 300), 0x90
 STATION_SCRIPT = bytes((0x0A, 11, 0x25, TICKET, 0x4A, 0x00))
@@ -344,7 +347,7 @@ def build():
             struct.pack_into("<H", prg, at + i * 2, 0x8000 + count * 2)
     at = 0x10 * 0x2000  # ...except number 7, with one door and one non-door
     struct.pack_into("<H", prg, at + 14, 0x8040)
-    struct.pack_into("<20H", prg, at + 0x40, 0x8120, *range(0x8140, 0x85C0, 64), 0)
+    struct.pack_into("<21H", prg, at + 0x40, 0x8120, *range(0x8140, 0x8600, 64), 0)
     x, y, to_x, to_y = DOOR
     struct.pack_into("<4H", prg, at + 0x120, x << 6 | 1, y << 6 | 2, to_x << 6 | DOOR_SONG,
                      to_y << 6 | 4)
@@ -379,6 +382,11 @@ def build():
     struct.pack_into("<2H2B", prg, at + 0x580, x << 6 | objects.MARKER, y << 6, MARKED, 0)
     prg[objects.TYPE_ATTRIBUTES + objects.MARKER * 4 + 3] = 0x45
     prg[at + 0x700:at + 0x700 + len(GUIDE_PATH)] = GUIDE_PATH
+    x, y = PILOT
+    struct.pack_into("<3H", prg, at + 0x5C0, x << 6 | 0x10, y << 6 | 4, 0x8000)
+    prg[at + 0x5C6:at + 0x5C6 + len(PILOT_SCRIPT)] = PILOT_SCRIPT
+    for i, path in enumerate(PILOT_PATHS):
+        prg[at + 0x710 + i * 8:at + 0x710 + i * 8 + len(path)] = path
     put_ride(prg)
     for i in range(items.COUNT):
         struct.pack_into("<H", prg, items.ITEMS + i * 8, 0x8000)

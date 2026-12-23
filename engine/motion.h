@@ -10,8 +10,9 @@ enum { ON_FOOT, ABSENT, AEROPLANE, TANK, BOAT, TRAIN, ROPEWAY };
 #define MOTION_HIDES_ACTORS 4 // nobody is seen from the train
 extern uint8_t motion_busy; // nonzero while the player may do no more than walk
 
-// Walks (UP to LEFT), and runs the script of whatever is walked into.
-void motion_step(uint8_t direction) BANKED;
+// Walks (UP to LEFT), and runs the script of whatever is walked into. Returns 0
+// if no time has passed.
+uint8_t motion_step(uint8_t direction) BANKED;
 // Whether the map blocks a step from here. Directions count clockwise from up,
 // eight to the turn.
 uint8_t motion_blocked(uint8_t direction, uint16_t x, uint16_t y) BANKED;

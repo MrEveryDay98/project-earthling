@@ -49,7 +49,7 @@ def assets(rom):
         yield pack.SCRIPTS, number, chunk
     yield pack.ITEMS, 0, items.pack_items(rom.prg)
     yield pack.CHARACTERS, 0, party.characters(rom.prg)
-    yield pack.RULES, 0, party.rules(rom.prg)
+    yield pack.RULES, 0, party.rules(rom.prg) + gfx.nes_palettes_to_gbc(range(64))
     for number, picture in enumerate(title.pictures(rom)):
         yield pack.PICTURE, number, picture
     yield pack.NAMES, 0, title.names(rom)

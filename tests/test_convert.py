@@ -116,7 +116,7 @@ class ActorsTest(unittest.TestCase):
     def test_records(self):
         lists, chunks = actors.pack_actors(world.World(fixture.build()), 0x4000)
         self.assertEqual(list(lists), [7])
-        self.assertEqual(lists[7][:4], bytes((18, fixture.LIST_CHR, 0x74, 0)))
+        self.assertEqual(lists[7][:4], bytes((19, fixture.LIST_CHR, 0x74, 0)))
         statue, _, ghost, gift = [
             struct.unpack_from("<2H5BH2BHB", lists[7], 4 + i * 16) for i in range(4)]
         solid = actors.SOLID | actors.TALKS

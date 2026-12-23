@@ -25,22 +25,20 @@ static uint8_t used; // hardware sprites filled so far
 // Which way each odd frame of trembling displaces an actor
 static const uint8_t shakes[TICK / 2] = {UP, DOWN, UP, LEFT, UP, UP, LEFT, UP};
 
-void actors_load_chr(uint8_t bank, uint8_t half, uint8_t display_on) {
+void actors_load_chr(uint8_t bank, uint8_t half) {
     KEEP_BANK;
-    if (display_on) vsync();
     pack_load_chr_bank(bank, half ? 0x88 : 0x80);
-    if (display_on) vsync();
     pack_load_chr_bank(bank + 1, half ? 0x8C : 0x84);
     RESTORE_BANK;
 }
 
-void actors_load_tiles(uint8_t display_on) {
+void actors_load_tiles(void) {
     uint8_t i;
     for (i = 0; i != 2; i++) // sprite tiles 0-127 and 128-255 of VRAM bank 1
-        if (sprite_banks[i]) actors_load_chr(sprite_banks[i], i, display_on);
+        if (sprite_banks[i]) actors_load_chr(sprite_banks[i], i);
 }
 
-void actors_load(uint8_t list, uint8_t display_on) {
+void actors_load(uint8_t list) {
     asset_t asset;
     const actor_record_t *record;
     actor_t *actor;
@@ -67,7 +65,7 @@ void actors_load(uint8_t list, uint8_t display_on) {
     }
     count += asset.data[0];
     actors_refresh();
-    actors_load_tiles(display_on);
+    actors_load_tiles();
     initrand(DIV_REG);
 }
 
@@ -169,7 +167,7 @@ void actors_update(void) {
     for (i = count; i; i--, actor++) // most of them are at rest
         if (actor->offset_x | actor->offset_y | actor->shake) advance(actor);
     if (!(timer & 7)) {
-        for (i = FIRST_ACTOR; i != count; i++)
+        for (i = 0; i != count; i++)
             if (actors[i].r.movement == ANIMATED) actors[i].walk_frame = !timer;
     }
     // Spread decisions over the tick so they never pile up in one frame.

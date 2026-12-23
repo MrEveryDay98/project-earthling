@@ -379,6 +379,7 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             case 0x3B: motion_flee(running); pc++; continue; // the only type it turns into
             case 0x3E: value = next16(); motion_path(running, value & 0x1FFF, pc); return;
             case 0x46: case 0x47: case 0x48: case 0x49:
+                finish();
                 motion_ride(op - 0x46 + ABSENT, next());
                 continue;
             case 0x4A:
@@ -386,7 +387,7 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
                 script_travel(place[0], place[1]);
                 motion_ride(TRAIN, item - FIRST_TICKET);
                 continue;
-            case 0x4B: motion_ride(ROPEWAY, next()); continue;
+            case 0x4B: finish(); motion_ride(ROPEWAY, next()); continue;
             case 0x4C: motion_ride(ON_FOOT, next()); continue;
             case 0x4D: motion_land(); continue;
             case 0x5F: // learn to teleport
