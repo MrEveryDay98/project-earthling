@@ -60,6 +60,8 @@ void world_warp(uint16_t x, uint16_t y, uint8_t direction);
 // In world.c: the number of the actor in front of the player that has any of
 // these flags, or 0.
 uint8_t world_ahead(uint8_t flag);
+// In world.c: the area the player is in; 1 and 2 are the outdoor world.
+uint8_t world_area(void);
 // In world.c: copies the player's position to the state, for saving.
 void world_store(void);
 

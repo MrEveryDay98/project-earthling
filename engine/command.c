@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "actors.h"
+#include "map.h"
 #include "menu.h"
 #include "music.h"
 #include "pack.h"
@@ -118,7 +119,8 @@ enum {
     MESSAGE_SOFTENED,
     MESSAGE_OCARINA,
     MESSAGE_HEARD_IT,
-    MESSAGE_MAP = 1743,
+    MESSAGE_NO_MAP = 1742,
+    MESSAGE_MAP,
     MESSAGE_FORCE
 };
 
@@ -594,7 +596,15 @@ static void act(void) {
         case ACT_DIARY: say(user, MESSAGE_DIARY); return;
         case ACT_LAST_WEAPON: dialogue_show(MESSAGE_LAST_WEAPON); return;
         case ACT_RULER: say(user, MESSAGE_RULER); return;
-        case ACT_MAP: dialogue_show(MESSAGE_MAP); return;
+        case ACT_MAP:
+            dialogue_show(MESSAGE_MAP);
+            if (map_here()) {
+                dialogue_close();
+                map_run();
+            } else {
+                dialogue_show(MESSAGE_NO_MAP);
+            }
+            return;
         case ACT_OCARINA:
             dialogue_show(MESSAGE_OCARINA);
             music_play(1);

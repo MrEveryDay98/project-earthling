@@ -284,6 +284,10 @@ void world_store(void) {
     state.facing = facing;
 }
 
+uint8_t world_area(void) {
+    return current.area;
+}
+
 uint8_t world_ahead(uint8_t flag) {
     return actor_at(player_x + step_x[facing], player_y + step_y[facing], flag);
 }

@@ -7,7 +7,7 @@ WIDTH = 18  # columns inside the window's border
 BULLET = text.char(0xC0)
 
 # Longest value each inserted string can have, by NES address.
-_NAME, _ITEM, _LONG = 7, 11, 16
+_NAME, _ITEM, _LONG = 7, 11, 17
 _STRING_WIDTHS = {0x6D04: _ITEM, 0x6D24: _ITEM, 0x0590: _ITEM,
                   0x7689: _ITEM, 0x7420: _LONG}
 _NUMBER_WIDTHS = {1: 3, 2: 5, 3: 8}  # digits, by size in bytes

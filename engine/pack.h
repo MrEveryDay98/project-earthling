@@ -27,7 +27,9 @@ enum {
     ASSET_ITEMS,
     ASSET_MUSIC,
     ASSET_CHARACTERS,
-    ASSET_RULES
+    ASSET_RULES,
+    ASSET_PICTURE,
+    ASSET_NAMES
 };
 
 // ASSET_START: x, y, experience to level 2 for characters 0-7, song

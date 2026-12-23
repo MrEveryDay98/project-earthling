@@ -85,10 +85,13 @@ class Model:
 
 
 class Machine:
-    def __init__(self, rom, folder, actors=False, start=None, sound=False, bag=None):
+    def __init__(self, rom, folder, actors=False, start=None, sound=False, bag=None,
+                 title=False):
         engine = cli.compile_engine(LCC, Path(folder) / "engine")
         path = Path(folder) / "test.gbc"
         assets = {a[:2]: a[2] for a in convert.assets(rom) if actors or a[0] != pack.ACTORS}
+        if not title:  # then the engine starts in the world
+            del assets[pack.PICTURE, 2]
         if start:
             assets[pack.START, 0] = struct.pack("<2H", *start) + assets[pack.START, 0][4:]
         if bag:
@@ -189,11 +192,14 @@ class EngineTest(unittest.TestCase):
             self.assertIn((x - 72) / 16 + 99, Span(96, 103))
             self.assertIn((y - 64) / 16 + 200, Span(196, 203))
 
-    def answer(self, gb, *keys):
-        """Presses keys in turn, then returns the window's text or None."""
+    def keys(self, gb, *keys):
         for key in keys:
             gb.button(key, 4)
             gb.tick(120, False)
+
+    def answer(self, gb, *keys):
+        """Presses keys in turn, then returns the window's text or None."""
+        self.keys(gb, *keys)
         return self.window(gb) if gb.memory[0xFF40] & 0x20 else None
 
     def test_scripts(self):
@@ -344,6 +350,191 @@ class EngineTest(unittest.TestCase):
         x, y = fixture.FEATHER_TO
         self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]),
                          ((x * 16 - 80) & 255, (y * 16 - 72) & 255))
+
+    def keyboard(self, gb, word, rows=len(fixture.LETTERS)):
+        """Types a word, starting with the cursor on the first letter, and goes back there."""
+        def go(way, back, count):
+            for _ in range(abs(count)):
+                gb.button(way if count > 0 else back, 2)
+                gb.tick(5, False)
+        x = y = 0
+        for letter in word:
+            row = next(i for i, r in enumerate(fixture.LETTERS[:rows]) if letter in r)
+            go("down", "up", row - y)
+            go("right", "left", fixture.LETTERS[row].index(letter) - x)
+            x, y = fixture.LETTERS[row].index(letter), row
+            gb.button("a", 2)
+            gb.tick(5, False)
+        go("up", "down", y)
+        go("left", "right", x)
+
+    def whole_row(self, gb, y):
+        return "".join(map(text.char, gb.memory[0, 0x9C00 + y * 32:0x9C14 + y * 32]))
+
+    def name_everybody(self, gb, *words):
+        for i, word in enumerate(words):
+            self.assertEqual(tuple(self.whole_row(gb, y)[4:18].rstrip() for y in (1, 2)),
+                             fixture.QUESTIONS[i])
+            self.keyboard(gb, word)
+            self.assertEqual(self.whole_row(gb, 5).strip("? " + text.char(0xDE)
+                                                         + text.char(0xDF)), word)
+            gb.button("start", 4)
+            gb.tick(60, False)
+
+    def test_title(self):
+        machine = self.start(fixture.build(), title=True)
+        gb = machine.gb
+        pictures = machine.model.a
+
+        def shown(number):
+            blob = pictures[pack.PICTURE, number]
+            for y in range(18):
+                at = 0x9800 + y * 32
+                self.assertEqual(bytes(gb.memory[0, at:at + 20]), blob[47 + y * 20:][:20])
+                self.assertEqual(set(gb.memory[1, at:at + 20]), {8 | 2})
+        shown(0)
+        gb.tick(330, False)  # goes on by itself
+        shown(1)
+        self.keys(gb, "a")  # or with a button
+        shown(2)
+        globes = set()
+        for _ in range(80):
+            sprites = [bytes(gb.memory[0xFE00 + i * 4:0xFE04 + i * 4]) for i in range(16)]
+            self.assertEqual([(s[1] // 8 - 1, s[0] // 8 - 2) for s in sprites],
+                             [(5 + i % 4, 6 + i // 4) for i in range(16)])
+            globes.add(sprites[0][2])
+            gb.tick(1, False)
+        self.assertEqual(globes, {128 + 16 * i for i in range(7)})
+        self.keys(gb, "start")
+        self.assertEqual(self.whole_row(gb, 1)[4:10], "Who is")
+        for row, letters in enumerate(fixture.LETTERS):
+            self.assertEqual(self.whole_row(gb, 7 + 2 * row)[3:18], letters)
+
+    def test_naming(self):
+        machine = self.start(fixture.build(), title=True, actors=True)
+        gb = machine.gb
+        self.keys(gb, "a", "a", "a")
+        self.keys(gb, "start")  # nothing typed yet
+        self.assertEqual(self.whole_row(gb, 2)[4:13], "this one?")
+        self.keyboard(gb, fixture.TAKEN[0])
+        self.keys(gb, "start")
+        self.assertEqual([self.whole_row(gb, y)[3:17].strip() for y in (1, 2, 8, 9)],
+                         ["Not", "that.", "It is", "taken."])
+        self.keys(gb, "a", *["b"] * 7)
+        self.keyboard(gb, "Abcdefgh")  # one too many replaces the last
+        self.assertEqual(self.whole_row(gb, 5)[6:13], "Abcdefh")
+        self.keys(gb, *["b"] * 7)
+        self.name_everybody(gb, "Ann", "Bea", "Cy", "Dan-Dan", "Tomato pie.")
+        self.assertEqual([self.whole_row(gb, y).rstrip() for y in (1, 3, 5, 7)],
+                         [" " * 9 + n for n in ("Ann", "Bea", "Cy", "Dan-Dan")])
+        self.assertEqual([self.whole_row(gb, y).strip() for y in (10, 11)],
+                         ["Best soup:", "Tomato pie."])
+        self.assertEqual(self.whole_row(gb, 14)[4:9], "Good?")
+        self.keys(gb, "b")  # no: from the start, with the answers still there
+        self.assertEqual(self.whole_row(gb, 5)[6:13], "Ann????")
+        self.keyboard(gb, "e")
+        self.keys(gb, *["start"] * 5)
+        self.assertEqual(self.whole_row(gb, 1).strip(), "Anne")
+        self.keys(gb, "a")
+        gb.button_press("a")  # hurries the text
+        gb.tick(200, False)
+        gb.button_release("a")
+        gb.tick(5, False)
+        page = [self.whole_row(gb, y).strip() for y in range(18)]
+        self.assertEqual([row for row in page if row],
+                         ["Once there was a", "test, and it", "passed.", "It was short."])
+        self.keys(gb, "a")
+        gb.tick(300, False)
+        self.assertEqual(self.whole_row(gb, 8).strip(), "The end of it.")
+        self.keys(gb, "a")
+        machine.check(self)
+        self.keys(gb, "a", "a", "a", "a", "left")
+        self.assertEqual(self.answer(gb, "a")[0], "Hi Anne!")
+
+    def test_names_are_saved(self):
+        x, y = fixture.SHOP
+        machine = self.start(fixture.build(), title=True, actors=True, start=(x, y + 1))
+        gb = machine.gb
+        self.keys(gb, "a", "a", "a")
+        # The way back: from the second question to the first, then to the title.
+        self.keyboard(gb, "Al")
+        self.keys(gb, "start", *["down"] * 5, "a")
+        self.assertEqual(self.whole_row(gb, 5)[6:13], "Al?????")
+        self.keys(gb, *["down"] * 5, "a")
+        self.assertEqual(gb.memory[0xFF40] & 0x22, 2)
+        self.keys(gb, "a")
+        self.assertEqual(self.whole_row(gb, 5)[6:13], "???????")
+        self.name_everybody(gb, "Eve", "Bea", "Cy", "Dan", "Leek")
+        self.keys(gb, "a", "start", "up", "a", "down", "a", "a")  # START skips the prologue
+        gb.stop(save=True)
+        machine.switch_on()
+        gb = machine.gb
+        self.keys(gb, "a", "a", "a")
+        self.assertEqual([self.whole_row(gb, y)[5:14] for y in (7, 9)],
+                         [text.char(0xFF) + "Continue", " New game"])
+        self.keys(gb, "a")
+        self.assertEqual(gb.memory[0xFF42], ((y + 1) * 16 - 72) & 255)
+        self.keys(gb, "start")
+        self.assertEqual(self.rows(gb, 7, 1)[0].split()[0], "Eve")
+        gb.stop(save=False)
+        machine.switch_on()
+        self.keys(machine.gb, "a", "a", "a", "down", "a")
+        self.assertEqual(self.whole_row(machine.gb, 5)[6:13], "???????")
+
+    def test_players_name(self):
+        x, y = fixture.CLERK
+        gb = self.start(fixture.build(), title=True, actors=True, start=(x, y + 1)).gb
+        self.keys(gb, "a", "a", "a")
+        self.name_everybody(gb, "Eve", "Bea", "Cy", "Dan", "Leek")
+        self.keys(gb, "a", "start", "up", "a")
+        self.assertEqual(self.whole_row(gb, 2)[1:19].strip(), "?" * 17)
+        self.keyboard(gb, "A.B CDEFGHIJKLMNO", rows=2)
+        self.keys(gb, "b", "b", "b")
+        self.keyboard(gb, "Z", rows=2)
+        self.keys(gb, "start")
+        rows = [self.whole_row(gb, y)[1:19].strip() for y in range(18)]
+        self.assertEqual(rows[2], "A.B CDEFGHIJKLZ??")  # the box stays
+        self.assertEqual(rows[11:15], ["So", "A.B CDEFGHIJKLZ", "eats Leek.", ""])
+        self.assertIsNone(self.answer(gb, "a"))
+
+    def test_town_map(self):
+        options = dict(actors=True, bag=(fixture.CHART,))
+        machine = self.start(fixture.build(), **options)
+        gb = machine.gb
+        self.assertEqual(self.answer(gb, "start", "a", "a", "a")[0], "Unfolded.")
+        self.keys(gb, "a")
+        blob = machine.model.a[pack.PICTURE, 3]
+        for y in range(29):
+            at = 0x9800 + y * 32
+            self.assertEqual(bytes(gb.memory[0, at:at + 32]), blob[47 + y * 32:][:32])
+            self.assertEqual(bytes(gb.memory[1, at:at + 32]),
+                             bytes(8 | b for b in blob[47 + (29 + y) * 32:][:32]))
+
+        def marker():
+            """Where it is on the map; it blinks."""
+            spots = set()
+            for _ in range(20):
+                gb.tick(1, False)
+                spots.add(tuple(gb.memory[0xFE00:0xFE02]))
+            self.assertIn((0, 0), spots)
+            spots.discard((0, 0))
+            return [(x - 8 + gb.memory[0xFF43], y - 16 + gb.memory[0xFF42]) for y, x in spots]
+        x, y = fixture.START
+        self.assertEqual(marker(), [(x // 4 - 8, y // 4 - 32)])
+        self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]), (0, 0))
+        for key in ("right", "down"):
+            gb.button_press(key)
+            gb.tick(100, False)
+            gb.button_release(key)
+            gb.tick(2, False)
+        self.assertEqual((gb.memory[0xFF43], gb.memory[0xFF42]), (256 - 160, 29 * 8 - 144))
+        self.keys(gb, "b")
+        machine.check(self)
+
+        gb = self.start(fixture.build(), start=fixture.INDOORS, **options).gb
+        self.keys(gb, "start", "a", "a", "a")
+        self.assertEqual(self.answer(gb, "a")[:2], ["Unfolded.", "No use."])
+        self.assertIsNone(self.answer(gb, "a"))
 
     def test_trigger_inside_a_wall(self):
         x, y = fixture.TRIGGER

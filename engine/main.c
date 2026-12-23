@@ -5,7 +5,7 @@
 #include "music.h"
 #include "pack.h"
 #include "screens.h"
-#include "menu.h"
+#include "title.h"
 
 void draw_text(uint8_t x, uint8_t y, const char *text) {
     for (; *text; text++, x++) {
@@ -37,7 +37,7 @@ void main(void) {
     set_bkg_palette(TEXT_PALETTE, 1, text_palette);
     dialogue_init();
     music_init();
-    menu_start();
+    title_run();
     world_init();
     while (1) {
         world_run();

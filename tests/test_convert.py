@@ -2,7 +2,7 @@ import struct
 import unittest
 
 from earthling import (actors, convert, dialogue, gfx, ines, items, music, pack, party, songs,
-                       text, world)
+                       text, title, world)
 from tests import fixture
 
 
@@ -116,7 +116,7 @@ class ActorsTest(unittest.TestCase):
     def test_records(self):
         lists, chunks = actors.pack_actors(world.World(fixture.build()), 0x4000)
         self.assertEqual(list(lists), [7])
-        self.assertEqual(lists[7][:4], bytes((7, fixture.LIST_CHR, 0, 0)))
+        self.assertEqual(lists[7][:4], bytes((8, fixture.LIST_CHR, 0, 0)))
         statue, _, ghost, gift = [
             struct.unpack_from("<2H5BH2BHB", lists[7], 4 + i * 16) for i in range(4)]
         solid = actors.SOLID | actors.TALKS
@@ -210,6 +210,81 @@ class SongsTest(unittest.TestCase):
         self.assertEqual(alone[-1][1], songs.SILENT)
         both = songs.drum((0x00, 5, 0x38, 2))
         self.assertEqual(both, alone[:2] + fading[2:3] + alone[3:])
+
+
+class TitleTest(unittest.TestCase):
+    def setUp(self):
+        self.rom = fixture.build()
+
+    def parts(self, picture):
+        """(header, palettes, rows of tiles as pixel data, palette rows, all tiles)"""
+        width, height, count, first = picture[:4]
+        cells, tiles = picture[47:47 + width * height], picture[47 + 2 * width * height:]
+        self.assertEqual(len(tiles), (count or 256) * 16)
+        rows = [[tiles[c * 16:c * 16 + 16] for c in cells[y * width:(y + 1) * width]]
+                for y in range(height)]
+        attributes = picture[47 + width * height:47 + 2 * width * height]
+        return picture[:7], picture[7:47], rows, attributes, tiles
+
+    def tile(self, bank, tile):
+        return gfx.nes_to_gb_tiles(self.rom.chr[bank * 0x400 + tile * 16:][:16])
+
+    def test_title(self):
+        header, palettes, rows, attributes, tiles = self.parts(title.pictures(self.rom)[2])
+        self.assertEqual(header, bytes((20, 18, 128 + 7 * 16, 128, 5, 6, 0)))
+        self.assertEqual(palettes[:32],
+                         gfx.nes_palettes_to_gbc(bytes((0x0F, 0x21, 0x30, 0x16)) * 4))
+        used = {(x, y): t for y, row in enumerate(rows) for x, t in enumerate(row) if any(t)}
+        logo = [self.tile(0xD8, fixture.LOGO + i - 128) for i in (0, 1)]
+        notice = self.tile(0xD9, fixture.NOTICE - 192)
+        self.assertEqual(used, {(2, 3): logo[0], (3, 3): logo[1], (2, 4): logo[0], (1, 15): notice})
+        self.assertEqual(set(attributes), {2})
+        for frame in range(7):  # the globe
+            for i in range(16):
+                self.assertEqual(tiles[(128 + frame * 16 + i) * 16:][:16],
+                                 self.tile(0x42, frame * 4 + (i >> 2 << 4 | i & 3)))
+
+    def test_credits(self):
+        first, second = map(self.parts, title.pictures(self.rom)[:2])
+        self.assertEqual((first[0][6], second[0][6]), (fixture.TITLE_SONG, 0))
+        # The line reaches the edge of the screen; what lies beyond is left out.
+        for parts, used in ((first, range(1, 20)), (second, range(17))):
+            row = parts[2][8 if parts is first else 7]
+            self.assertEqual([x for x, tile in enumerate(row) if any(tile)], list(used))
+
+    def test_town_map(self):
+        header, _, rows, attributes, tiles = self.parts(title.pictures(self.rom)[3])
+        self.assertEqual(header[:4], bytes((32, 29, 129, 128)))
+        for y, x in ((0, 0), (5, 31), (28, 17)):
+            number = ((y + 1) * 32 + x) % 7 + y + 1
+            self.assertEqual(rows[y][x], self.tile(0x58, number))
+        # Each byte of the source covers 4x4 tiles, and its first row is not shown.
+        self.assertEqual(attributes[:4] + attributes[32:36], bytes((0, 0, 1, 1, 2, 2, 3, 3)))
+        self.assertEqual(tiles[128 * 16:], self.tile(0x78, title.MARKER_TILE))
+
+    def test_names(self):
+        blob = title.names(self.rom)
+
+        def line(at, length=16):
+            return "".join(map(text.char, blob[at:at + length].rstrip(b"\0")))
+        for i, question in enumerate(fixture.QUESTIONS):
+            self.assertEqual((line(i * 32), line(i * 32 + 16)), question)
+        self.assertEqual([line(at) for at in (160, 176, 192, 208)],
+                         ["Not", "that.", "Best soup:", "Good?"])
+        self.assertEqual([line(224 + i * 15, 15) for i in range(4)], list(fixture.LETTERS))
+        reason, taboo, prologue = struct.unpack_from("<3H", blob, 224 + 60 + 64)
+        self.assertEqual(blob[reason:taboo].count(1), 1)
+        self.assertEqual(blob[taboo:prologue].split(b"\1"), [
+            *(bytes(map(text.tile, name.ljust(7, "?"))) for name in fixture.TAKEN), b"\0"])
+        self.assertEqual(blob[prologue:].count(2), 1)  # the scene changes once
+        self.assertEqual(blob[-1], 0)
+
+    def test_prologue_is_wrapped_again(self):
+        first, second = title.prologue(self.rom.prg)
+        self.assertEqual([line for line in first[0] if line],
+                         ["Once there was a", "test, and it", "passed.", "It was short."])
+        self.assertEqual(first[0][-2], "")  # a new paragraph
+        self.assertEqual(second[0][-1], "The end of it.")  # a gap within a sentence
 
 
 class PackTest(unittest.TestCase):

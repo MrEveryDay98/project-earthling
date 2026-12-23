@@ -63,7 +63,7 @@ in the battle range.
 | Address | Content |
 |---|---|
 | `$7478` + 64 n | Name of party record n (records at `$7440`, name at +`0x38`) |
-| `$7420` | The player's own name, up to 16 characters |
+| `$7420` | The player's own name, up to 17 characters |
 | `$7689` | Favourite food |
 | `$670A` | Name of the first party member |
 | `$6D00`, `$6D20` | Names of the target and the user of an item |
@@ -119,7 +119,7 @@ in PRG or RAM. `0x7F` continues at the current script offset. The CHR bank is
 
 - `02`, `20`, `22`, `04`, number widths and the battle table were read from the
   disassembly, not seen running.
-- The meaning of `$0590`, `$7412`, `$7415` and `$7689` is inferred from the
+- The meaning of `$0590`, `$7412` and `$7415` is inferred from the
   messages that use them.
 - The lengths of the menu table (about 68 entries) and the battle table (about
   173) are inferred from where the values stop being valid IDs.

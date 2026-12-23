@@ -5,7 +5,7 @@
 #include "pack.h"
 
 // Increase when state_t changes, so that older saves are not misread.
-#define SAVE_VERSION 2
+#define SAVE_VERSION 3
 
 typedef struct {
     char magic[4];

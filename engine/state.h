@@ -10,6 +10,8 @@
 #define CHARACTERS 7
 #define EQUIPMENT 4 // weapon, coin, ring, pendant
 #define NAME_LENGTH 7
+#define FOOD_LENGTH 11
+#define PLAYER_LENGTH 17
 
 #define CONDITION_COLD 0x01
 #define CONDITION_POISON 0x02
@@ -45,6 +47,8 @@ typedef struct {
     uint8_t song;
     uint8_t herbs; // left in the bag that holds many
     uint8_t repel; // weak enemies still to keep away
+    // Zero-terminated characters: the favourite food, and who holds the console
+    uint8_t food[FOOD_LENGTH + 1], player[PLAYER_LENGTH + 1];
 } state_t;
 
 extern state_t state;

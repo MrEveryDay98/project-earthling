@@ -1,7 +1,7 @@
 """Builds a synthetic ROM with original content in the source game's layout."""
 import struct
 
-from earthling import items, objects, party, text, world
+from earthling import items, objects, party, text, title, world
 from earthling.ines import NesRom
 
 START = (100, 200)
@@ -31,13 +31,14 @@ TELLER_SCRIPT = bytes((
     0x20, 50, 0x08, 7, 0, 0x00,                                      # 44-49
     0x08, 8, 0, 0x00))                                               # 50-53
 TRIGGER = (101, 204)  # invisible, inside a wall; speaks when walked into
-SOUP, STICK, CLUB, WHISTLE, FEATHER = range(20, 25)
+SOUP, STICK, CLUB, WHISTLE, FEATHER, CHART = range(20, 26)
 MEND = items.PSI + 8
 # name, flags, equipment, field action, battle action, price
 GOODS = {
     SOUP: ("Soup", 0x7F, 0, 0x0B, 0, 8), STICK: ("Stick", 0x01, 5, 0, 0, 30),
     CLUB: ("Club", 0x01, 9, 0, 0, 40), WHISTLE: ("Whistle", 0x81, 0, 0x01, 0, 0),
-    FEATHER: ("Feather", 0x01, 0, 0x1E, 0, 0), MEND: ("Mend", 1, 0xFF, 0x27, 0, 3 << 8)}
+    FEATHER: ("Feather", 0x01, 0, 0x1E, 0, 0), CHART: ("Chart", 0x01, 0, 0x22, 0, 0),
+    MEND: ("Mend", 1, 0xFF, 0x27, 0, 3 << 8)}
 FEATHER_TO = (300, 400)
 HERBS, VARIATION = 7, 10
 # Talking to the statue: a question; yes reveals the ghost and states a number.
@@ -47,10 +48,13 @@ STATUE_SCRIPT = bytes((
     0x00, 0x08, 8, 0, 0x00,                      # 21-25; "no" jumps to 22
     0x0B, 32, 0x08, 8, 0, 0x00,                  # 26-31
     0x0D, WHISTLE, 38, 0x08, 5, 0, 0x00))        # 32-38
+CLERK = (113, 193)
+CLERK_SCRIPT = bytes((0x0A, 12, 0x66, 0x08, 10, 0, 0x00))  # asks the player's name, says it
 LIST_CHR = 0x62
 DOOR = (103, 200, 300, 400)  # x, y, to_x, to_y
 FIRST_SONG, DOOR_SONG = 3, 5
-AREA_A, AREA_B = 1, 2
+AREA_A, AREA_B, AREA_C = 1, 2, 3
+INDOORS = (330, 400)  # in area C, where maps don't work
 CHR_A, CHR_B = 4, 5
 OPEN, WALL, BORROWED, FILL = 0, 1, 2, 3  # block numbers
 
@@ -65,6 +69,8 @@ MESSAGES = {
     6: [(text.MOVE, 3, 4), "Credits", (text.LINE,), (text.END,)],
     7: [BULLET + "I count ", (text.NUMBER, 0x2A, 2, 0), ".", (text.LINE,), (text.END,)],
     8: [BULLET + "Oh well.", (text.LINE,), (text.END,)],
+    10: [BULLET + "So ", (text.STRING, 0x7420), (text.LINE,), " eats ", (text.STRING, 0x7689), ".",
+        (text.LINE,), (text.END,)],
     823: ["  Yes      No", (text.END,)],
     921: [BULLET + "A box!", (text.LINE,), (text.END,)],
     922: [BULLET + "It has", (text.LINE,), " ", (text.STRING, 0x6D04), ".",
@@ -80,6 +86,8 @@ MESSAGES = {
     1713: [" up ", (text.NUMBER, 0x2A, 2, 0), ".", (text.LINE,), (text.END,)],
     1715: [BULLET + "Health is", (text.LINE,), (text.END,)],
     1735: [BULLET + "Trying.", (text.LINE,), (text.END,)],
+    1742: [BULLET + "No use.", (text.LINE,), (text.END,)],
+    1743: [BULLET + "Unfolded.", (text.LINE,), (text.END,)],
     929: [BULLET + "Nothing left.", (text.LINE,), (text.END,)],
 }
 _CODES = {text.END: 0, text.LINE: 1, text.STOP: 2, text.PAUSE: 3, text.JUMP: 4,
@@ -171,6 +179,77 @@ def put_characters(prg):
     prg[party.HERBS] = HERBS
 
 
+# Original texts for the screens before the game.
+QUESTIONS = (("Who is", "this one?"), ("Who is", "this two?"), ("A third", "name?"),
+             ("One", "more?"), ("Which", "soup?"))
+LETTERS = "ABCDEFG HIJKLMN", "OPQRSTU VWXYZ.'", "abcdefg hijklmn", "opqrstu vwxyz-:"
+TAKEN = "Bob", "Abigail"
+PROLOGUE = (("Once there was", "a test, and", "it passed.", " ", "It was short."),
+            ("The end", " ", "of it."))
+TITLE_SONG = 5
+LOGO, NOTICE = 0x90, 0xF0  # first tiles
+PORTRAIT = 0x8000 + 0x300
+
+
+def block(*parts):
+    """A text block: strings, and codes from text.py with their arguments."""
+    out = bytearray()
+    for part in parts:
+        if isinstance(part, str):
+            out += bytes(map(text.tile, part))
+        elif isinstance(part, bytes):
+            out += part
+        else:
+            out += bytes((_CODES[part[0]], *part[1:]))
+    return bytes(out) + b"\0"
+
+
+def lines(*parts):
+    return block(*[x for part in parts for x in ((text.LINE,), part)][1:])
+
+
+def put_title(prg, chr_):
+    def put(data, at, value):
+        data[at:at + len(value)] = value
+
+    line = (text.REPEAT, text.tile("L"), 19)
+    put(prg, title.CREDITS[0], block((text.MOVE, 13, 11), "First", (text.LINE,), line))
+    put(prg, title.CREDITS[1], block((text.MOVE, 0, 11), line, (text.LINE,), "Second"))
+    put(prg, title.TITLE, block((text.MOVE, 8, 7), bytes((LOGO, LOGO + 1)), (text.LINE,),
+                                bytes((LOGO,)), (text.MOVE, 7, 23), bytes((NOTICE,))))
+    prg[title.TITLE_SONG] = TITLE_SONG
+    for at in (title.CREDITS_BANKS, title.TITLE_BANKS):
+        put(prg, at, bytes((0x42, 0x72, 0x7C, 0x41, 0xD8, 0xD9)))
+    for at in (title.CREDITS_PALETTES, title.TITLE_PALETTES):
+        put(prg, at, bytes((0x0F, 0x21, 0x30, 0x16)) * 8)
+    for frame in range(title.GLOBE_FRAMES):
+        struct.pack_into("<HB", prg, title.GLOBE + frame * 4, 0x9800, frame * 4)
+    for i in range(16):
+        prg[world.SPRITES + 0x1800 + i * 4 + 3] = i >> 2 << 4 | i & 3
+    put(prg, title.MAP_BANKS, bytes((0, 0x78, 0x58, 0x59, 0x5A, 0)))
+    put(prg, title.MAP_PALETTES, bytes((0x0F, 0x36, 0x30, 0x2A)) * 5)
+    names = bytearray(i % 7 + (i >> 5) for i in range(0x3C0)) + bytes((0xE4,)) * 64
+    put(chr_, title.MAP_NAMES * title.CHR_BANK, names)
+
+    at = title.PROLOGUE[1] + 0x40  # room for the texts of the questions
+    for i, question in enumerate(QUESTIONS):
+        struct.pack_into("<2H", prg, title.QUESTIONS + i * 6, PORTRAIT if i < 4 else 0,
+                         at - title.QUESTIONS + 0x62CA)
+        put(prg, at, lines(*question))
+        at += 40
+    struct.pack_into("<HBB", prg, world.SPRITES + 0x300, 0x8100, 4, 0)
+    for i, row in enumerate(LETTERS):
+        put(prg, title.LETTERS + i * 16, block(row))
+    put(prg, title.REFUSAL, lines("Not", "that."))
+    put(prg, title.REASON, lines("It is", "taken."))
+    taboo = [name.ljust(7, "?") for name in TAKEN]
+    put(prg, title.TABOO, lines(*taboo, "")[:-1] + b"\0")
+    for at, page in zip(title.PROLOGUE, PROLOGUE):
+        put(prg, at, lines(*page))
+    put(chr_, title.FOOD_LABEL, block("Best soup: ")[:-1] + bytes((title.FOOD_LABEL_END,)))
+    put(chr_, title.OK_LABEL, block("Good? ")[:-1] + bytes((title.OK_LABEL_END,)))
+
+
 def build():
     prg, chr_ = bytearray(0x40000), bytearray(0x40000)
     for tile in range(len(chr_) // 16):  # every tile encodes its own number
@@ -200,7 +279,7 @@ def build():
     for sy in range(8, 64):
         for sx in range(64):
             put_sector(sx, sy, AREA_B)
-    for x, y, area in ((100, 200, AREA_A), (300, 400, AREA_B)):
+    for x, y, area in ((100, 200, AREA_A), (300, 400, AREA_B), (*INDOORS, AREA_C)):
         put_sector(x >> 4, y >> 4, area)
     put_block(100 >> 2, (200 >> 2) + 1, WALL)
     # With the blocks below, this fences in x 96-103, y 196-203 (less the top left).
@@ -210,7 +289,7 @@ def build():
     put_block((100 >> 2) + 1, (200 >> 2) + 1, BORROWED)
     put_block((100 >> 2) + 2, (200 >> 2), 0x80 | 9)  # via saved state
 
-    for area in (AREA_A, AREA_B):
+    for area in (AREA_A, AREA_B, AREA_C):
         prg[world.AREAS + area * 16:world.AREAS + area * 16 + 16] = bytes(
             (0x0F, 0x30, 0x10, area, 0x0F, 0x16, 0x26, 0x36, 0x0F, 0x1A, 0x2A,
              0x3A, 5, 0x12, FILL, 0x32))
@@ -221,8 +300,8 @@ def build():
             struct.pack_into("<H", prg, at + i * 2, 0x8000 + count * 2)
     at = 0x10 * 0x2000  # ...except number 7, with one door and one non-door
     struct.pack_into("<H", prg, at + 14, 0x8100)
-    struct.pack_into("<9H", prg, at + 0x100, 0x8120, 0x8140, 0x8180, 0x81C0, 0x8200,
-                     0x8240, 0x8280, 0x82C0, 0)
+    struct.pack_into("<10H", prg, at + 0x100, 0x8120, 0x8140, 0x8180, 0x81C0, 0x8200,
+                     0x8240, 0x8280, 0x82C0, 0x8300, 0)
     x, y, to_x, to_y = DOOR
     struct.pack_into("<4H", prg, at + 0x120, x << 6 | 1, y << 6 | 2, to_x << 6 | DOOR_SONG,
                      to_y << 6 | 4)
@@ -231,7 +310,7 @@ def build():
             (0x10, STATUE, STATUE_SCRIPT), (0x12, WANDERER, bytes(1)),
             (0x14, GHOST, bytes((objects.HIDE_IF_CLEAR, GHOST_FLAG, 0))),
             (objects.GIFT, GIFT, gift), None, (0x10, SHOP, SHOP_SCRIPT),
-            (0x10, TELLER, TELLER_SCRIPT))):
+            (0x10, TELLER, TELLER_SCRIPT), (0x10, CLERK, CLERK_SCRIPT))):
         if not thing:
             continue  # the trigger's place, below
         kind, (x, y), rest = thing
@@ -273,4 +352,5 @@ def build():
     put_characters(prg)
     put_messages(prg, chr_)
     put_music(prg)
+    put_title(prg, chr_)
     return NesRom(bytes(prg), bytes(chr_), 4, True)

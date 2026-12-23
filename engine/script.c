@@ -12,6 +12,7 @@
 #include "party.h"
 #include "screens.h"
 #include "state.h"
+#include "title.h"
 
 #define MAX_CALLS 4
 #define MELODY_FLAGS 30 // the flag byte that holds the eight melodies
@@ -318,6 +319,7 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
                 script_number = needed;
                 continue;
             }
+            case 0x66: title_ask_player(); continue;
             case 0x56: world_store(); state_save(); continue;
             case 0x0F: dialogue_close(); reset(); continue;
 

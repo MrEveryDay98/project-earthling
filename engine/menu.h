@@ -12,8 +12,6 @@ uint8_t menu_items(const uint8_t *items, uint8_t count, uint8_t prices) BANKED;
 uint8_t menu_party(void) BANKED;
 // Asks for an amount up to 9999. Returns 0 if cancelled.
 uint8_t menu_number(uint16_t *value) BANKED;
-// At power-on. Loads the saved game, or starts a new one.
-void menu_start(void) BANKED;
 
 // For code in bank 2 only.
 uint8_t menu_pressed(void); // waits a frame, then returns the newly pressed keys

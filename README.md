@@ -41,6 +41,7 @@ Other commands: `inspect ROM` describes a dump and prints its hash;
 | A | Talk, check or open; confirm a choice; dismiss a message |
 | B | Answer no; hold to print messages faster |
 | Left/Right | Pick an answer |
+| Start | Open the command menu; finish a name; skip the intro |
 | Select | Toggle the debug tile viewer (Left/Right: page, A: palette) |
 
 ## Status
@@ -50,6 +51,9 @@ the walking player, people and objects (standing, wandering, blocking), talking
 to them, gift boxes, the dialogue window and music. The script is re-wrapped from
 22 to 18 columns at build time.
 
+The game starts with the original's title, music, naming screen and intro text. With a
+saved game, the title leads to a choice between it and a new one.
+
 Conversations run the source game's own scripts, including yes/no questions,
 story flags (people appear and disappear with them), items, money, shops, the
 bank, storage and saving (one slot, on the cartridge). A script stops early when
@@ -57,12 +61,13 @@ it reaches something the engine cannot do yet: battles, characters walking in
 cutscenes, party members joining and vehicles.
 
 START opens the command menu: goods, PSI and state. Every item and PSI has its
-effect outside battle, except for the map screen and travelling by PSI.
+effect outside battle, except for travelling by PSI. The town map is shown at its full
+size; scroll it with the D-pad.
 
 All 52 songs are converted. The first room, doors and scripts choose the song;
 battles don't yet. The two drum samples are imitated with noise.
 
-Not working yet: trembling objects, choosing names, the credits, battles, gaining
+Not working yet: trembling objects, the ending, battles, gaining
 experience and sound effects. Map pieces that change with the story stay in their
 new-game state, and doors the story locks are always open.
 
@@ -70,7 +75,8 @@ new-game state, and doors the story locks are always open.
 
 - `earthling/`: the converter. `world.py`, `objects.py`, `text.py` and `music.py`
   decode the ROM, `items.py`, `party.py`, `actors.py` and `songs.py`
-  prepare items, characters, map objects and songs, `dialogue.py` re-wraps the script, `convert.py` lists the
+  prepare items, characters, map objects and songs, `dialogue.py` re-wraps the script,
+  `title.py` prepares the screens before the game and the town map, `convert.py` lists the
   assets, `pack.py` links them behind the engine.
 - `engine/`: the GBDK engine. Code is in banks 0, 2, 4 and 6; assets start at bank 8.
 - `docs/`: the source ROM's data formats.

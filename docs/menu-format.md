@@ -64,7 +64,7 @@ happens. **[run]** unless noted.
 | 1B, 20, 21 | only text |
 | 1E | takes the party to the place at PRG 0x26803; not used up |
 | 1F | takes the party back to where the crumbs lead |
-| 22 | shows the map |
+| 22 | shows the map, see [title-format.md](title-format.md) |
 | 23 | plays song 1 |
 | 25 | event 0C for the object ahead |
 | 26 | travel to a chosen place **[code]** |
@@ -85,7 +85,7 @@ the upper half. **[run]**
 START opens the menu (`engine/command.c`). Talking and checking stay on A. The state
 page shows PSI on further pages with A, and other members with left and right.
 
-- 22 shows its message but no map yet, and 26 always fails.
+- 26 always fails.
 - 08 is stored but has no use before there are enemies.
 - The generator is also stirred with the hardware timer.
 

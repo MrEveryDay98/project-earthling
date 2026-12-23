@@ -219,7 +219,8 @@ instruction chose.
 | 5B, 5C, 5D n | 2 | play a sound on 0x07F0, 0x07F1, 0x07F3 |
 | 62, 63 T | 2 | put aside, recall one item |
 | 65 T | 2 | T unless all eight bits at 0x761E are set |
-| 56, 5F, 64, 66-6B | 1 | special scenes **[?]** |
+| 66 | 1 | ask for the player's own name, see [title-format.md](title-format.md) **[run]** |
+| 56, 5F, 64, 67-6B | 1 | special scenes **[?]** |
 | 07, 0E, 5E | 1 | unused: the handler loops forever |
 
 ### Paths (3E)
@@ -233,7 +234,7 @@ Bit 6 affects the player's following movement **[?]**.
 
 `engine/script.c` runs this bytecode as it is. A script ends at the first opcode
 it does not support: 3B, 3C, 3E, 41-44, 46-4E, 5F,
-62-64 and 66-6B. These differ from the source:
+62-64 and 67-6B. These differ from the source:
 
 - 1F: shown in the window's border. 5B-5D: silent. 17: ignored.
 - 57: gives the experience needed for level 2, as nobody has gained any.

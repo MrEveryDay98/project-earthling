@@ -134,24 +134,3 @@ uint8_t menu_number(uint16_t *value) BANKED {
     for (i = 0; i != DIGITS; i++) *value = *value * 10 + digits[i];
     return 1;
 }
-
-void menu_start(void) BANKED {
-    uint8_t keys, fresh = 0;
-    state_new();
-    if (!state_load()) return;
-    draw_text(5, 7, "CONTINUE");
-    draw_text(5, 9, "NEW GAME");
-    SHOW_BKG;
-    DISPLAY_ON;
-    previous = 0xFF;
-    do {
-        draw_text(3, 7, fresh ? " " : ">");
-        draw_text(3, 9, fresh ? ">" : " ");
-        keys = menu_pressed();
-        if (keys & J_UP) fresh = 0;
-        if (keys & J_DOWN) fresh = 1;
-    } while (!(keys & (J_A | J_START)));
-    while (joypad()) vsync();
-    if (fresh) state_new();
-    DISPLAY_OFF;
-}

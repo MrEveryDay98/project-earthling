@@ -41,6 +41,8 @@
 #define INSERT_TARGET 0x6D00
 #define INSERT_LEADER 0x670A
 #define INSERT_FIRST_NAME 0x7478 // 64 bytes apart
+#define INSERT_FOOD 0x7689
+#define INSERT_PLAYER 0x7420
 #define INSERT_NUMBER 0x002A
 #define INSERT_ACCOUNT 0x7412
 
@@ -97,7 +99,7 @@ static void put(uint8_t character) {
     vsync();
 }
 
-// Until the player can choose names.
+// For names never chosen, as in tests.
 static const uint8_t stand_in[] = {CHAR('N'), CHAR('a'), CHAR('m'), CHAR('e'), 0};
 
 void dialogue_name(uint8_t character, uint8_t *to) {
@@ -108,11 +110,17 @@ void dialogue_name(uint8_t character, uint8_t *to) {
 
 static void put_name(uint16_t insert) {
     uint8_t name[NAME_LENGTH + 1] = {0}, i;
+    const uint8_t *answer = insert == INSERT_FOOD ? state.food
+        : insert == INSERT_PLAYER ? state.player : name;
     uint8_t character = insert == INSERT_USER ? script_user
         : insert == INSERT_TARGET ? script_target
         : insert == INSERT_LEADER ? state.party[0]
         : (uint8_t)((insert - INSERT_FIRST_NAME) >> 6) + 1;
-    if (character > CHARACTERS) character = 1; // the player's own name
+    if (*answer) {
+        while (*answer) put(*answer++);
+        return;
+    }
+    if (character > CHARACTERS) character = 1;
     dialogue_name(character, name);
     for (i = 0; name[i]; i++) put(name[i]);
 }
@@ -199,6 +207,8 @@ void dialogue_open_menu(uint8_t rows) {
     raise_window(top + HEIGHT);
     draw_frame(0, rows);
     dialogue_draw_menu();
+    unread = 0;
+    is_read = 1;
 }
 
 void dialogue_draw_menu(void) {
@@ -293,8 +303,8 @@ uint8_t dialogue_choose(uint16_t options) {
     RESTORE_BANK;
     previous = 0xFF;
     while (1) {
-        set_win_tile_xy(1, row + 1, second ? CHAR_SPACE : CHAR_CURSOR);
-        set_win_tile_xy(1 + SECOND_OPTION, row + 1, second ? CHAR_CURSOR : CHAR_SPACE);
+        set_win_tile_xy(1, top + row + 1, second ? CHAR_SPACE : CHAR_CURSOR);
+        set_win_tile_xy(1 + SECOND_OPTION, top + row + 1, second ? CHAR_CURSOR : CHAR_SPACE);
         vsync();
         keys = joypad();
         previous = keys & ~previous; // newly pressed
