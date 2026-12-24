@@ -497,8 +497,9 @@ Eight agents did parts of the work besides the coordinator, at most three at onc
 
 ## Not known yet
 
-- The port hasn't run on a real Game Boy Color or a flash cartridge. The strict emulator
-  found nothing wrong, but that isn't proof.
+- The port has been played on one kind of flash cartridge, an EZ-Flash Junior, and its player
+  saw no problems (December 2026). That was ordinary play, not a test of every part, and
+  other cartridges are untried.
 - Only one dump is supported. Other versions of the game will have other addresses. The
   decoders keep them in constants at the top of each file, so finding the new addresses
   is the work.

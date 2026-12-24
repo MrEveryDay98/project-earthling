@@ -42,7 +42,7 @@ The Famicom *Mother* ROM is not supported yet: its offsets have not been checked
 
 ### On an EZ-Flash Junior
 
-The game is written to suit this cartridge, but nobody has confirmed it on a real one yet.
+The game is written to suit this cartridge, and has been played on a real one without problems.
 It is 1 MB, and saves are 8 KB. According to the source code of the cartridge's menu:
 
 - Saving in the game only fills the cartridge's memory. The menu copies it to the SD card
