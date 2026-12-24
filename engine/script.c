@@ -25,8 +25,9 @@
 
 #define SILENCE 0x3F
 #define SONG_NIGHT 0x20
-#define BEFORE_NIGHT 90 // frames
-#define NIGHT 216
+#define NIGHT 216 // frames
+#define NIGHT_AFTER_TEXT 60
+#define NIGHT_AFTER_WARP 90
 
 #define MAX_ACCOUNT 0xFFFFFFul // as many bytes as the source game has for it
 
@@ -146,15 +147,35 @@ static void rest(void) {
     }
 }
 
-// In the dark, between two places. B ends it.
-static void night(void) {
-    uint8_t i;
-    music_play(SILENCE);
-    for (i = BEFORE_NIGHT; i; i--) vsync();
+static void wait(uint8_t frames) {
+    while (frames--) vsync();
+}
+
+// Everybody sleeps, in the dark. Pressing B ends it.
+static void sleep(void) {
+    uint8_t i, keys = 0xFF, before;
     rest();
     music_play(SONG_NIGHT);
-    for (i = NIGHT; i && !(joypad() & J_B); i--) vsync();
+    for (i = NIGHT; i; i--) {
+        vsync();
+        before = keys;
+        keys = joypad();
+        if (keys & ~before & J_B) break;
+    }
     music_play(state.song);
+}
+
+// The same in the middle of a conversation, which goes on in an empty window.
+static void stay_the_night(void) {
+    wait(NIGHT_AFTER_TEXT);
+    effect_leave(LEAVE_PLAIN);
+    HIDE_WIN;
+    dialogue_clear();
+    sleep();
+    world_return();
+    dialogue_close_menu(); // brings the window back
+    dialogue_unread = 1;
+    SHOW_WIN;
 }
 
 // Keeps a character's weapon until later.
@@ -277,7 +298,7 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             case 0x04:
                 a = next();
                 if (state.song >= MELODIES && state.song < MELODIES + 8) effect_melody(a);
-                else for (; a; a--) vsync();
+                else wait(a);
                 continue;
             case 0x05: case 0x06: // presence, see actors_refresh()
                 pc++;
@@ -329,7 +350,7 @@ static void execute(const actor_t *actor, uint8_t event, uint8_t player_facing) 
             case 0x53: party_cure(CHARACTER(member), ~next()); continue;
             case 0x59: CHARACTER(member)->condition |= next(); continue;
             case 0x54: fail = CHARACTER(member)->level < next(); break;
-            case 0x55: rest(); continue;
+            case 0x55: stay_the_night(); continue;
 
             case 0x1B: fail = !state.earned; break;
             case 0x1D: script_number = next16(); continue;
@@ -499,7 +520,7 @@ uint8_t script_run(uint8_t number, uint8_t event, uint8_t player_facing) BANKED 
         if (lost) { // The party is elsewhere. A step ahead sets off what follows.
             finish();
             motion_run(); // The path that led here no longer holds the player.
-            motion_step(PLAYER.r.facing);
+            motion_step(PLAYER.r.facing << 1);
             return 1;
         }
         if (triggered) {
@@ -515,7 +536,11 @@ uint8_t script_run(uint8_t number, uint8_t event, uint8_t player_facing) BANKED 
         if (warp) {
             warp = 0;
             if (leaving) effect_leave(leaving);
-            if (leaving == LEAVE_NIGHT) night();
+            if (leaving == LEAVE_NIGHT) {
+                music_play(SILENCE);
+                wait(NIGHT_AFTER_WARP);
+                sleep();
+            }
             motion_in_line = leaving == LEAVE_FLASHING || leaving >= LEAVE_IN_LINE;
             leaving = 0;
             world_music(warp_song);
@@ -525,7 +550,7 @@ uint8_t script_run(uint8_t number, uint8_t event, uint8_t player_facing) BANKED 
         resume = motion_resume;
         if (!resume) {
             event = EVENT_TOUCH;
-            player_facing = PLAYER.r.facing;
+            player_facing = motion_facing;
         }
     } while (number);
     return shown;

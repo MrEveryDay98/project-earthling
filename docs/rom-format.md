@@ -67,13 +67,14 @@ are the type. Types 1, 3 and 4 are doors:
 | 6 | destination y, low 3 bits: facing (0 up, 2 right, 4 down, 6 left) |
 
 A door of type 1 or 3 is solid. It opens for a player who walks against it in the
-required facing, and does nothing from other sides. Type 3 also makes noise 8.
-Type 4 lets the player step onto it from any side and then takes them away, as if
-from there. Doors have no lock: the story keeps ways shut with people and with the
-two blocks above. The port opens type 4 without the step.
+required facing, and does nothing from other sides or for diagonal steps. Type 3 also
+makes noise 8. Type 4 lets the player step onto it from any side, at an angle too, and
+then takes them away, as if from there. Doors have no lock: the story keeps ways shut
+with people and with the two blocks above. The port opens type 4 without the step.
 
 After any warp, a key held for the direction opposite to the new facing does nothing until
-it is released or another one is pressed, or stairs would lead back and forth. **[run]**
+it is released or another one is pressed, or stairs would lead back and forth. A second
+key, for a diagonal, is enough. **[run]**
 
 ## Player and new game
 

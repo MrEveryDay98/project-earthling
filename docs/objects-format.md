@@ -198,7 +198,7 @@ instruction chose.
 | 31 n T | 3 | select the nth item in the bag; T if none |
 | 32 n | 2 | multiply the number by n percent |
 | 33 n T | 3 | is character n in the party; selects them |
-| 36 T | 2 | is the player facing the object's recorded facing |
+| 36 T | 2 | is the player facing the object's recorded facing; never during a diagonal step, which has a facing of its own |
 | 37 text16 T1 T2 | 5 | two-way choice; T1 on the second, T2 on cancel |
 | 38, 39 T | 2 | does the party, storage hold any item |
 | 3A n T | 3 | select the nth party member; T if none |
@@ -220,7 +220,7 @@ instruction chose.
 | 52 mask T | 3 | T if the character has any of these conditions |
 | 53, 59 mask | 2 | keep only, add conditions; ending a faint restores HP |
 | 54 n T | 3 | T if the level is below n |
-| 55 | 1 | rest: restore HP and PP of all who have not fainted |
+| 55 | 1 | a night's sleep, see below **[run]** |
 | 57 | 1 | save: sets the return point and selects experience to next level |
 | 58 | 1 | select the cash as the number |
 | 5A n | 2 | change the map's music |
@@ -257,6 +257,16 @@ The script goes on in the tick in which the last command has run out. A path
 that is empty from the start never comes back to it. **[code]**
 
 ### Steps
+
+Two neighbouring keys of the D-pad make a diagonal step, a whole metatile both ways in one
+tick. Opposite keys, and so any three, stop the player. The player's struct stores all eight
+facings; the pictures for up and down also serve the diagonals. **[run]** With one:
+
+- Four cells matter, see `corners` in `engine/motion.c`. People block only the cell they are on.
+- If anything blocks it, neither a trigger there nor a door gets to know.
+- Doors of type 1 and 3 stay shut. Type 4 opens.
+- To talk or check, up right and up left count as up, the other two as down.
+- The tank and the boat need bit 6 in the target only.
 
 In each tick objects on paths move first, then the player, then the followers.
 Bits 6 and 7 of the target's collision byte matter to the player too **[run]**:
@@ -321,6 +331,14 @@ the journey ends there. There are no objects during the ride.
 | 7 | fades out; 90 frames of silence, full HP and PP for all who haven't fainted, song 20 for 216 frames or until B **[run]** |
 
 After 3, 6 and 7 the party arrives behind each other, not on one place. **[run]**
+
+### A night (55)
+
+**[run]** Eleven scripts use it, those of the hotels among them. The last message stays for
+60 frames, then everything fades out, windows included. In the dark all who have not
+fainted get full HP and PP, while song 20 plays for 216 frames or until B is pressed. Then
+the old song starts again, and the map comes back with nobody moved. The next message
+begins in an empty window.
 
 ### Larger effects (04, 64, 6A)
 

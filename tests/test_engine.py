@@ -23,6 +23,10 @@ except (ImportError, RuntimeError) as error:
     raise unittest.SkipTest(str(error))
 
 STEPS = {"up": (0, -1), "right": (1, 0), "down": (0, 1), "left": (-1, 0)}
+# Two keys at once. For each: the collision bits that stop it in the target, in the cell
+# beside the player, in the one above or below, and in the player's own.
+DIAGONALS = {"up right": (0x14, 8, 2, 1), "down right": (0x18, 4, 1, 2),
+             "down left": (0x11, 2, 8, 4), "up left": (0x12, 1, 4, 8)}
 
 
 MIDDLE = (80, 64)  # where the player's sprites are on screen
@@ -76,16 +80,24 @@ class Model:
 
     def step(self, key):
         """Returns True when a door was taken."""
-        x, y = self.x + STEPS[key][0], self.y + STEPS[key][1]
+        x, y = (at + sum(STEPS[part][i] for part in key.split())
+                for i, at in enumerate((self.x, self.y)))
+        if key in DIAGONALS:
+            cells = (x, y), (x, self.y), (self.x, y), (self.x, self.y)
+            if any(self.cell(*at)[2] & bits for at, bits in zip(cells, DIAGONALS[key])):
+                return False
         for door in self.doors[self.sector[1]]:
             if door[:2] == (x, y):
-                if door[6] not in (None, list(STEPS).index(key)):
+                if door[6] is not None and (
+                        key in DIAGONALS or door[6] != list(STEPS).index(key)):
                     return False
                 self.x, self.y = door[2:4]
                 self.sector = self.sector_at(self.x, self.y)
                 return True
         t, h = self.cell(x, y)[2], self.cell(self.x, self.y)[2]
-        if key == "up":
+        if key in DIAGONALS:
+            stop = False
+        elif key == "up":
             stop = t & 0x16 or h & 9
         elif key == "down":
             stop = t & 0x19 or h & 6
@@ -135,9 +147,11 @@ class Machine:
         self.gb.tick(150, False)
 
     def press(self, key):
-        self.gb.button_press(key)
+        for part in key.split():
+            self.gb.button_press(part)
         self.gb.tick(4, False)
-        self.gb.button_release(key)
+        for part in key.split():
+            self.gb.button_release(part)
         took_door = self.model.step(key)
         self.gb.tick(90 if took_door else 30, False)
         return took_door
@@ -231,6 +245,50 @@ class EngineTest(unittest.TestCase):
             machine.check(self)
             self.answer(machine.gb, "up")
             self.assertAt(machine.gb, (machine.model.x, machine.model.y - any_side))
+
+    def test_diagonals(self):
+        """Two keys walk at an angle, stop at corners, and open no doors but those for all
+        sides. Opposite keys cancel each other, and whatever is held with them."""
+        rom = fixture.build()
+        machine = self.start(rom)
+        chooser, places = random.Random(1), set()
+        for _ in range(120):
+            machine.press(chooser.choice([*DIAGONALS, *DIAGONALS, *STEPS]))
+            machine.check(self)
+            places.add((machine.model.x, machine.model.y))
+        self.assertGreater(len(places), 15)
+        for keys in ("up down", "left right", "up left right", "down up right left"):
+            where = machine.gb.memory[0xFF43], machine.gb.memory[0xFF42]
+            for key in keys.split():
+                machine.gb.button_press(key)
+            machine.gb.tick(40, False)
+            for key in keys.split():
+                machine.gb.button_release(key)
+            machine.gb.tick(20, False)
+            self.assertEqual((machine.gb.memory[0xFF43], machine.gb.memory[0xFF42]), where)
+        x, y = fixture.DOOR[:2]
+        for any_side in (False, True):
+            if any_side:
+                prg = bytearray(rom.prg)
+                prg[0x20120] += world.ANY_SIDE - 1  # the type of the only door
+                rom = dataclasses.replace(rom, prg=bytes(prg))
+            machine = self.start(rom, start=(x - 1, y + 1))
+            self.assertEqual(machine.press("up right"), any_side)
+            machine.check(self)
+
+    def test_party_and_triggers_at_an_angle(self):
+        x, y = fixture.TRIGGER  # inside a wall: only straight steps reach it
+        machine = self.start(fixture.build(), actors=True, start=(x - 1, y - 1))
+        machine.press("down right")
+        machine.gb.tick(90, False)
+        self.assertFalse(machine.gb.memory[0xFF40] & 0x20)
+        x, y = fixture.JOINER
+        machine = self.start(fixture.build(), actors=True, start=(x + 1, y))
+        self.answer(machine.gb, "left", "a", "a")  # somebody joins, behind the player
+        machine.press("down right")
+        self.assertAt(machine.gb, (x + 2, y + 1))
+        self.assertIn(beside(-1, -1), self.sprites(machine.gb))
+        self.assertIn(beside(0, -1), self.sprites(machine.gb))
 
     def test_way_back(self):
         x, y, *inside = fixture.DOOR
@@ -533,10 +591,11 @@ class EngineTest(unittest.TestCase):
             gb.tick(30, False)
             return ends, pictures
 
-        for key in ("up", "left"):
+        for key in ("up", "left", "up left"):
             seen = []
-            for keys, frames in ((key,), 16), ((key, "b"), 8):
-                machine = self.start(fixture.build())
+            for keys, frames in (key.split(), 16), ([*key.split(), "b"], 8):
+                # Straight on among walls; at an angle there is more room by the track.
+                machine = self.start(fixture.build(), start=(290, 307) if " " in key else None)
                 ends, pictures = walk(machine, *keys)
                 lengths = [b - a for a, b in zip(ends, ends[1:])]
                 self.assertEqual(lengths, [frames] * 3)
@@ -1115,6 +1174,44 @@ class EngineTest(unittest.TestCase):
             self.answer(gb, "start")
             self.assertEqual(self.rows(gb, 9, 1), [" Name      40   9"])
 
+    def test_night_in_a_conversation(self):
+        """A hotel: the room goes dark for a tune, and the talk goes on in an empty window."""
+        rom, (x, y) = fixture.build(), fixture.JOINER
+        old = fixture.JOINER_SCRIPT
+        self.assertEqual(rom.prg.count(old), 1)
+        # What to do if the player is not talking comes at offset 15 of the record.
+        hotel = bytes((0x0A, 15, 8, 8, 0, 0x55, 8, 8, 0, 0))
+        rom = dataclasses.replace(rom, prg=rom.prg.replace(old, hotel.ljust(len(old), b"\0")))
+        for button, night in ((None, 216), ("b", 30)):
+            gb = self.start(rom, actors=True, start=(x + 1, y)).gb
+            self.answer(gb, "left", "start")
+            self.assertEqual(self.rows(gb, 9, 1), [" Name      15   5"])
+            self.answer(gb, "b")
+            people, colours = self.sprites(gb), self.palettes(gb, 8)
+            gb.button("a", 4)
+            lit = dark = 0
+            for _ in range(900):
+                gb.tick(1, False)
+                self.assertTrue(gb.memory[0xFF40] & 0x80)
+                if any(self.palettes(gb)):
+                    lit += not dark
+                    if dark:
+                        break
+                else:
+                    dark += 1
+                    if button and dark == 30:
+                        gb.button(button, 4)
+            self.assertGreater(lit, 60)
+            self.assertAlmostEqual(dark, night, delta=15)
+            gb.tick(120, False)
+            self.assertEqual(self.window(gb), ["Oh well.", "", "", ""])
+            self.assertEqual(self.palettes(gb, 8), colours)
+            self.assertAt(gb, (x + 1, y))  # still at the counter
+            self.assertIsNone(self.answer(gb, "a"))
+            self.assertEqual(self.sprites(gb), people)
+            self.answer(gb, "start")
+            self.assertEqual(self.rows(gb, 9, 1), [" Name      40   9"])
+
     def test_large_member(self):
         x, y = fixture.GIANT
         gb = self.start(fixture.build(), actors=True, start=(x + 1, y)).gb
@@ -1148,6 +1245,10 @@ class EngineTest(unittest.TestCase):
         self.answer(gb, "right")
         self.assertEqual(len(self.tiles(gb)), others)
         self.answer(gb, "left")
+        calm = 0
+        while calm < 4:  # not in the middle of a quake
+            gb.tick(1, False)
+            calm = 0 if gb.memory[0xFF43] & 15 else calm + 1
         before, scroll = self.palettes(gb), gb.memory[0xFF43]
         for key in (None, "left"):  # nothing, then walking into somebody
             shaken, starts, quiet = 0, 0, 9
@@ -1287,9 +1388,13 @@ class EngineTest(unittest.TestCase):
         gb = machine.gb
         self.answer(gb, "up", "a", "down")
         self.assertAt(gb, (x, y + 1))  # it only drives on the track
+        machine.press("up right")
+        self.assertAt(gb, (x + 1, y))
+        machine.press("down right")
+        self.assertAt(gb, (x + 2, y + 1))
         end = fixture.TANK_STOP
         gb.button_press("right")
-        gb.tick(8 * (end[0] - x) + 20, False)  # twice as fast as on foot
+        gb.tick(8 * (end[0] - x - 2) + 20, False)  # twice as fast as on foot
         gb.button_release("right")
         gb.tick(20, False)
         self.assertAt(gb, end)
@@ -1852,15 +1957,17 @@ class EngineTest(unittest.TestCase):
         world.check_supported(rom)
         machine = self.start(fights.peaceful(rom))
         chooser = random.Random(int(os.environ.get("EARTHLING_SEED", "1")))
-        key, doors, places = "left", 0, set()
+        key, doors, diagonal, places = "left", 0, 0, set()
         machine.check(self)
         for _ in range(400):
             if chooser.random() < 0.3:
-                key = chooser.choice(list(STEPS))
+                key = chooser.choice([*STEPS, *DIAGONALS])
+            before = machine.model.x, machine.model.y
             doors += machine.press(key)
+            diagonal += key in DIAGONALS and before != (machine.model.x, machine.model.y)
             places.add((machine.model.x, machine.model.y))
             machine.check(self)
-        print(f"\nwalked {len(places)} distinct cells, {doors} doors")
+        print(f"\nwalked {len(places)} distinct cells, {doors} doors, {diagonal} steps at an angle")
 
 
 if __name__ == "__main__":

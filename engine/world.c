@@ -66,7 +66,6 @@ static uint8_t actor_list; // the object list loaded
 static uint8_t fill_block;
 static palette_color_t colours[16]; // of the area
 static uint8_t hidden; // by screen_hide()
-static uint8_t way_back; // after a warp, held keys for it do nothing
 
 #define MESSAGE_NOBODY_THERE 901
 
@@ -141,7 +140,7 @@ static void put_tiles(uint8_t x, uint8_t y, uint8_t count, const uint8_t *tiles)
 
 // Draws metatiles to the right, or down.
 static void draw_line(uint8_t count) {
-    static uint8_t tiles[2][2 * VIEW], attributes[2 * VIEW]; // two rows or columns
+    static uint8_t tiles[2][2 * VIEW + 2], attributes[2 * VIEW + 2]; // two rows or columns
     uint8_t x = ((uint8_t)line_x & 15) << 1, y = ((uint8_t)line_y & 15) << 1;
     uint8_t i, block = 0;
     count <<= 1;
@@ -232,10 +231,7 @@ static void show(uint8_t back) {
     if (!hidden) screen_hide(0);
     enter_sector(back ? RETURN : ARRIVE);
     if (back) motion_return();
-    else {
-        motion_arrive();
-        way_back = PLAYER.r.facing ^ 2;
-    }
+    else motion_arrive();
     for (i = 0; i != VIEW; i++) {
         line_begin(0);
         line_y += i;
@@ -276,7 +272,7 @@ uint8_t world_door(uint16_t x, uint16_t y, uint8_t enter) {
         if (door->x == x && door->y == y) {
             found = DOOR_SHUT;
             facing = door->facing & 7;
-            if (facing != PLAYER.r.facing && facing != DOOR_ANY_SIDE) break;
+            if (facing != motion_facing && facing != DOOR_ANY_SIDE) break;
             found = DOOR_OPEN;
             if (!enter) break;
             if (door->facing & DOOR_AUDIBLE) sound_play(SOUND_DOOR);
@@ -292,39 +288,49 @@ uint8_t world_door(uint16_t x, uint16_t y, uint8_t enter) {
     return found;
 }
 
-// Only the row or column that comes into view is drawn. There is no time for a column in
-// the frame that begins to show it, so the next one is drawn ahead, in two halves.
+// Only the row or column that comes into view is drawn, or both. There is no time for a
+// column in the frame that begins to show it, so the next one is drawn ahead, in two halves.
+// At an angle both are longer by one: what leaves the picture has to go on for a while.
 void world_advance(int8_t dx, int8_t dy) {
     KEEP_BANK;
-    uint8_t i, x, y, left = 0;
+    uint8_t i, x, y, left = 0, ahead = 0, length = VIEW + (dx && dy);
     if (dx | dy) {
         PLAYER.r.x += dx;
         PLAYER.r.y += dy;
         PLAYER.offset_x = -(dx << 4);
         PLAYER.offset_y = -(dy << 4);
         enter_sector(0);
-        left = VIEW;
         if (dx) {
             x = line_down ? line_x : line_x + VIEW; // where the last line ended
             y = line_y;
             line_begin(1);
             if (dx > 0) line_x += VIEW - 1;
-            if (x != (uint8_t)line_x || y != (uint8_t)(line_y + VIEW)) draw_line(VIEW);
-            line_begin(1);
-            line_x += dx > 0 ? VIEW : -1;
+            if (dy > 0) line_y--;
+            if (x != (uint8_t)line_x || y != (uint8_t)(line_y + length)) draw_line(length);
+            ahead = 1;
             // The next frame would begin while half of the sprites are moved.
             if (PLAYER.pace > 6) vsync();
         }
         if (dy) {
             line_begin(0);
             if (dy > 0) line_y += VIEW - 1; // cannot be seen yet
+            if (dx > 0) line_x--;
+            left = length;
         }
     }
     for (i = 0; i < 16; i += PLAYER.pace) {
         present();
+        if (!left && ahead) {
+            line_begin(1);
+            line_x += dx > 0 ? VIEW : -1;
+            if (dy < 0) line_y--; // if the next step is like this one
+            left = length;
+            ahead = 0;
+        }
         if (left) {
-            draw_line(PLAYER.pace > 4 ? VIEW : VIEW / 2);
-            left -= PLAYER.pace > 4 ? VIEW : VIEW / 2;
+            x = PLAYER.pace <= 4 && left > VIEW / 2 + 1 ? VIEW / 2 : left;
+            draw_line(x);
+            left -= x;
         }
     }
     RESTORE_BANK;
@@ -434,7 +440,7 @@ void world_init(void) {
 }
 
 void world_run(void) {
-    uint8_t keys, pressed, button, way, idle = 0, missed = 0, previous = 0xFF;
+    uint8_t keys, pressed, button, idle = 0, missed = 0, previous = 0xFF;
     show(0);
     while (1) {
         keys = joypad() | missed;
@@ -446,15 +452,7 @@ void world_run(void) {
         else if ((pressed & (J_B | J_SELECT)) && button < BUTTON_RUN) command_button(button);
         if (pressed) keys = joypad();
         previous = keys;
-        way = NONE;
-        if (keys & J_DOWN) way = DOWN;
-        else if (keys & J_UP) way = UP;
-        else if (keys & J_LEFT) way = LEFT;
-        else if (keys & J_RIGHT) way = RIGHT;
-        if (way != way_back) {
-            way_back = NONE;
-            if (way != NONE && motion_step(way)) continue;
-        }
+        if (motion_walk(keys)) continue;
         present();
         if (!(++idle & 15)) missed = effect_quake(); // standing still takes ticks too
     }

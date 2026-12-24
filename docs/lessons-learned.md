@@ -490,6 +490,8 @@ Eight agents did parts of the work besides the coordinator, at most three at onc
 | Asset directory overflowed at 259 entries | One asset per small record | Plan limits, combine small assets |
 | Copying a saved game offered less than the original | The notes were wrong, and the port followed them | Check menus with every combination, full slots included |
 | Holding B after running blocked A | Tests press one button at a time; people don't | Test with buttons held |
+| Diagonal walking was missing, though the collision rules for it were in the notes | The notes had it for people on paths; nobody held two keys in the original | Try every combination of the D-pad there first, eight ways and the opposites |
+| A night at the hotel was one instruction that filled up HP | Known only from the part of its code that was read; the picture and music were in calls below it | Watch every instruction run once, screen and sound included |
 | White flicker at doors | Display switched off for loading | See [Video memory](#video-memory) |
 | Test results from an old build | The compile had failed, or was still running | Delete the old output first; stop on errors |
 

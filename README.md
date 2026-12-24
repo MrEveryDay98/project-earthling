@@ -72,7 +72,7 @@ Other commands: `inspect ROM` describes a dump and prints its hash;
 
 | Button | Action |
 |---|---|
-| D-pad | Walk |
+| D-pad | Walk, in eight directions |
 | A | Talk, check or open; confirm a choice; dismiss a message |
 | B | Answer no; hold to walk twice as fast, or to print messages faster |
 | Left/Right | Pick an answer |

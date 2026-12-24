@@ -16,7 +16,6 @@
 #include "script.h"
 #include "state.h"
 
-#define NOWHERE 0x80 // instead of a direction: stand still
 
 // Path commands: a direction and
 #define PATH_KEEP_FACING 0x08
@@ -57,7 +56,7 @@ typedef struct {
 
 #define MAX_PATHS 8
 
-uint8_t motion_busy, motion_resume, motion_in_line;
+uint8_t motion_busy, motion_resume, motion_in_line, motion_facing;
 static path_t paths[MAX_PATHS];
 static uint8_t running; // paths in use
 static uint8_t forced; // what the player must do, or 0
@@ -72,6 +71,7 @@ static uint16_t rail; // offset of what the train does next
 static uint8_t rail_command, rail_ticks;
 // What happened in this tick
 static uint8_t way; // the player's step
+static uint8_t way_back; // after a warp, held keys for it do nothing
 static uint8_t warped, finished, touched, waiting;
 static uint8_t at_door; // the player is, but a script comes first
 static uint16_t door_x, door_y;
@@ -79,6 +79,9 @@ static uint16_t door_x, door_y;
 static const int8_t way_x[8] = {0, 1, 1, 1, 0, -1, -1, -1};
 static const int8_t way_y[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
 static const uint8_t facings[8] = {UP, UP, RIGHT, DOWN, DOWN, DOWN, LEFT, UP};
+// For the D-pad's bits: right, left, up, down. Opposites cancel everything.
+static const uint8_t pad_ways[16] = {
+    NOWHERE, 2, 6, NOWHERE, 0, 1, 7, NOWHERE, 4, 3, 5, NOWHERE, NOWHERE, NOWHERE, NOWHERE, NOWHERE};
 static const uint8_t paces[] = {1, 1, 4, 2, 1, 4, 1};
 
 // For diagonal steps: what blocks them in the target, the cell beside the
@@ -89,11 +92,11 @@ static const uint8_t corners[4][4] = {
 
 // Collision bits 0-3 block one quadrant of a metatile, bit 4 blocks all of it,
 // and bit 5 makes the quadrants block sideways movement too.
-uint8_t motion_blocked(uint8_t direction, uint16_t x, uint16_t y) BANKED {
-    uint16_t to_x = x + way_x[direction], to_y = y + way_y[direction];
+uint8_t motion_blocked(uint8_t way, uint16_t x, uint16_t y) BANKED {
+    uint16_t to_x = x + way_x[way], to_y = y + way_y[way];
     uint8_t t = world_collision(to_x, to_y), h = world_collision(x, y);
     const uint8_t *corner;
-    switch (direction) {
+    switch (way) {
         case 0: return (t & 0x16) || (h & 0x09);
         case 4: return (t & 0x19) || (h & 0x06);
         case 2:
@@ -101,7 +104,7 @@ uint8_t motion_blocked(uint8_t direction, uint16_t x, uint16_t y) BANKED {
         case 6:
             return (t & 0x30) == 0x10 || ((t & 0x20) && (t & 0x13)) || ((h & 0x20) && (h & 0x0C));
     }
-    corner = corners[direction >> 1];
+    corner = corners[way >> 1];
     return (t & corner[0]) || (h & corner[3]) || (world_collision(to_x, y) & corner[1])
         || (world_collision(x, to_y) & corner[2]);
 }
@@ -350,12 +353,15 @@ static void end_paths(void) {
 
 static void walk(void) {
     uint16_t x, y;
-    uint8_t number, solid, collision;
+    uint8_t number, solid, blocked, collision;
     PLAYER.r.facing = facings[way];
+    motion_facing = way & 1 ? NOWHERE : PLAYER.r.facing;
     while (1) {
         x = PLAYER.r.x + way_x[way];
         y = PLAYER.r.y + way_y[way];
-        solid = world_door(x, y, !finished);
+        blocked = motion_blocked(way, PLAYER.r.x, PLAYER.r.y);
+        // Doors and triggers inside walls work too, but not for diagonal steps.
+        solid = way & 1 && blocked ? DOOR_SHUT : world_door(x, y, !finished);
         if (solid == DOOR_OPEN) {
             if (finished) {
                 at_door = 1;
@@ -372,9 +378,8 @@ static void walk(void) {
             solid |= actor_get(number)->r.flags & ACTOR_SOLID;
             if (!(actor_get(number)->r.flags & ACTOR_TALKS)) number = 0;
         }
-        // Triggers inside walls work too.
         if (number && !(solid && (way & 1))) touched = number;
-        if ((solid && !(forced & THROUGH_SOLIDS)) || motion_blocked(way, PLAYER.r.x, PLAYER.r.y)) {
+        if ((solid && !(forced & THROUGH_SOLIDS)) || blocked) {
             way = NOWHERE;
             return;
         }
@@ -393,6 +398,7 @@ static void drive(void) {
     uint16_t x = PLAYER.r.x + way_x[way], y = PLAYER.r.y + way_y[way];
     uint8_t number = actor_at(x, y, ACTOR_TALKS);
     PLAYER.r.facing = way;
+    motion_facing = way & 1 ? NOWHERE : way >> 1;
     if (number) touched = number;
     if ((actor_at(x, y, ACTOR_SOLID) && !(forced & THROUGH_SOLIDS))
         || (!forced && !(world_collision(x, y) & 0x40)))
@@ -513,22 +519,30 @@ uint8_t motion_run(void) BANKED {
     return 0;
 }
 
-uint8_t motion_step(uint8_t direction) BANKED {
+uint8_t motion_step(uint8_t wanted) BANKED {
     uint8_t moved, number;
     motion_party();
-    moved = tick(direction << 1);
+    moved = tick(wanted);
     if (touched) {
-        script_run(touched, EVENT_TOUCH, PLAYER.r.facing);
+        script_run(touched, EVENT_TOUCH, motion_facing);
     } else if (!(way & NOWHERE) && !warped && !motion_busy) {
         number = battle_meet(world_objects());
         // Where a defeat leads, something is in the way.
-        if (number && !battle_run(number, 0)) motion_step(PLAYER.r.facing);
+        if (number && !battle_run(number, 0)) motion_step(PLAYER.r.facing << 1);
     }
     return moved;
 }
 
+uint8_t motion_walk(uint8_t keys) BANKED {
+    uint8_t wanted = pad_ways[keys & 15];
+    if (wanted == way_back) return 0;
+    way_back = NOWHERE;
+    return wanted != NOWHERE && motion_step(wanted);
+}
+
 void motion_arrive(void) BANKED {
     uint8_t facing = PLAYER.r.facing;
+    way_back = (vehicle ? facing : facing << 1) ^ 4;
     memset(paths, 0, sizeof(paths));
     running = at_door = 0;
     forced &= AFTER_WARP;
@@ -661,9 +675,6 @@ static void crash(void) {
 }
 
 void motion_teleport(uint16_t x, uint16_t y) BANKED {
-    // For the D-pad's bits: right, left, up, down
-    static const uint8_t ways[16] = {
-        NOWHERE, 2, 6, NOWHERE, 0, 1, 7, NOWHERE, 4, 3, 5, NOWHERE, NOWHERE, NOWHERE, NOWHERE, NOWHERE};
     uint8_t i, wanted, last[PARTY], direction = PLAYER.r.facing << 1, next = direction;
     uint16_t blue;
     music_play(0x3F);
@@ -676,7 +687,7 @@ void motion_teleport(uint16_t x, uint16_t y) BANKED {
             break;
         }
         direction = next; // steering takes effect a step later
-        wanted = ways[joypad() & 15];
+        wanted = pad_ways[joypad() & 15];
         if (wanted != NOWHERE && wanted != (next ^ 4)) next = wanted;
     }
     if (i == RUN) {

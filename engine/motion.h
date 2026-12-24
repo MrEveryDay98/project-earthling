@@ -11,15 +11,21 @@ extern uint8_t vehicle;
 #define MOTION_HIDES_ACTORS 4 // nobody is seen from the train
 extern uint8_t motion_busy; // nonzero while the player may do no more than walk
 
-// Walks (UP to LEFT), and runs the script of whatever is walked into. Returns 0
-// if no time has passed.
-uint8_t motion_step(uint8_t direction) BANKED;
+// Ways count clockwise from up, eight to the turn. NOWHERE is none.
+#define NOWHERE 0x80
+// The way of the last step if it was a straight one, as a facing (UP to LEFT);
+// NOWHERE after diagonal ones. Doors and scripts that ask for a facing look here.
+extern uint8_t motion_facing;
+// Walks a way, and runs the script of whatever is walked into. Returns 0 if no
+// time has passed.
+uint8_t motion_step(uint8_t way) BANKED;
+// The same for the held keys of the D-pad, two of which make a diagonal.
+uint8_t motion_walk(uint8_t keys) BANKED;
 // What the held ones of B and SELECT are for. Everything on the map is twice as
 // fast from the next step on while that is BUTTON_RUN.
 uint8_t motion_button(uint8_t keys) BANKED;
-// Whether the map blocks a step from here. Directions count clockwise from up,
-// eight to the turn.
-uint8_t motion_blocked(uint8_t direction, uint16_t x, uint16_t y) BANKED;
+// Whether the map blocks a step from here.
+uint8_t motion_blocked(uint8_t way, uint16_t x, uint16_t y) BANKED;
 // Gathers the party where the player is, after a warp. They stand behind each
 // other if motion_in_line.
 void motion_arrive(void) BANKED;
